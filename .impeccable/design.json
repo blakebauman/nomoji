@@ -1,0 +1,650 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-10T22:37:17.195Z",
+  "title": "Design System: NOMOJI",
+  "extensions": {
+    "colorMeta": {
+      "accent": {
+        "role": "primary",
+        "displayName": "Sienna",
+        "canonical": "oklch(0.53 0.13 50)",
+        "tonalRamp": [
+          "oklch(0.15 0.052 50)",
+          "oklch(0.26 0.091 50)",
+          "oklch(0.38 0.123 50)",
+          "oklch(0.5 0.13 50)",
+          "oklch(0.61 0.13 50)",
+          "oklch(0.73 0.111 50)",
+          "oklch(0.84 0.072 50)",
+          "oklch(0.95 0.033 50)"
+        ]
+      },
+      "accent-dark": {
+        "role": "primary",
+        "displayName": "Sienna (dark)",
+        "canonical": "oklch(0.75 0.13 60)",
+        "tonalRamp": [
+          "oklch(0.15 0.052 60)",
+          "oklch(0.26 0.091 60)",
+          "oklch(0.38 0.123 60)",
+          "oklch(0.5 0.13 60)",
+          "oklch(0.61 0.13 60)",
+          "oklch(0.73 0.111 60)",
+          "oklch(0.84 0.072 60)",
+          "oklch(0.95 0.033 60)"
+        ]
+      },
+      "accent-hover": {
+        "role": "primary",
+        "displayName": "Sienna, Hover",
+        "canonical": "oklch(0.47 0.13 50)",
+        "tonalRamp": [
+          "oklch(0.15 0.052 50)",
+          "oklch(0.26 0.091 50)",
+          "oklch(0.38 0.123 50)",
+          "oklch(0.5 0.13 50)",
+          "oklch(0.61 0.13 50)",
+          "oklch(0.73 0.111 50)",
+          "oklch(0.84 0.072 50)",
+          "oklch(0.95 0.033 50)"
+        ]
+      },
+      "accent-hover-dark": {
+        "role": "primary",
+        "displayName": "Sienna, Hover (dark)",
+        "canonical": "oklch(0.8 0.12 60)",
+        "tonalRamp": [
+          "oklch(0.15 0.048 60)",
+          "oklch(0.26 0.084 60)",
+          "oklch(0.38 0.114 60)",
+          "oklch(0.5 0.12 60)",
+          "oklch(0.61 0.12 60)",
+          "oklch(0.73 0.102 60)",
+          "oklch(0.84 0.066 60)",
+          "oklch(0.95 0.03 60)"
+        ]
+      },
+      "on-accent": {
+        "role": "primary",
+        "displayName": "Text on Sienna",
+        "canonical": "oklch(1 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "on-accent-dark": {
+        "role": "primary",
+        "displayName": "Text on Sienna (dark)",
+        "canonical": "oklch(0.18 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "selected": {
+        "role": "primary",
+        "displayName": "Sienna Wash",
+        "canonical": "oklch(0.94 0.035 60)",
+        "tonalRamp": [
+          "oklch(0.15 0.014 60)",
+          "oklch(0.26 0.025 60)",
+          "oklch(0.38 0.033 60)",
+          "oklch(0.5 0.035 60)",
+          "oklch(0.61 0.035 60)",
+          "oklch(0.73 0.03 60)",
+          "oklch(0.84 0.019 60)",
+          "oklch(0.95 0.009 60)"
+        ]
+      },
+      "selected-dark": {
+        "role": "primary",
+        "displayName": "Sienna Wash (dark)",
+        "canonical": "oklch(0.29 0.045 55)",
+        "tonalRamp": [
+          "oklch(0.15 0.018 55)",
+          "oklch(0.26 0.032 55)",
+          "oklch(0.38 0.043 55)",
+          "oklch(0.5 0.045 55)",
+          "oklch(0.61 0.045 55)",
+          "oklch(0.73 0.038 55)",
+          "oklch(0.84 0.025 55)",
+          "oklch(0.95 0.011 55)"
+        ]
+      },
+      "agent-mark": {
+        "role": "secondary",
+        "displayName": "Blue Pencil",
+        "canonical": "oklch(0.52 0.16 250)",
+        "tonalRamp": [
+          "oklch(0.15 0.064 250)",
+          "oklch(0.26 0.112 250)",
+          "oklch(0.38 0.152 250)",
+          "oklch(0.5 0.16 250)",
+          "oklch(0.61 0.16 250)",
+          "oklch(0.73 0.136 250)",
+          "oklch(0.84 0.088 250)",
+          "oklch(0.95 0.04 250)"
+        ]
+      },
+      "agent-mark-dark": {
+        "role": "secondary",
+        "displayName": "Blue Pencil (dark)",
+        "canonical": "oklch(0.75 0.12 240)",
+        "tonalRamp": [
+          "oklch(0.15 0.048 240)",
+          "oklch(0.26 0.084 240)",
+          "oklch(0.38 0.114 240)",
+          "oklch(0.5 0.12 240)",
+          "oklch(0.61 0.12 240)",
+          "oklch(0.73 0.102 240)",
+          "oklch(0.84 0.066 240)",
+          "oklch(0.95 0.03 240)"
+        ]
+      },
+      "agent": {
+        "role": "secondary",
+        "displayName": "Blue Pencil Wash",
+        "canonical": "oklch(0.95 0.035 240)",
+        "tonalRamp": [
+          "oklch(0.15 0.014 240)",
+          "oklch(0.26 0.025 240)",
+          "oklch(0.38 0.033 240)",
+          "oklch(0.5 0.035 240)",
+          "oklch(0.61 0.035 240)",
+          "oklch(0.73 0.03 240)",
+          "oklch(0.84 0.019 240)",
+          "oklch(0.95 0.009 240)"
+        ]
+      },
+      "agent-dark": {
+        "role": "secondary",
+        "displayName": "Blue Pencil Wash (dark)",
+        "canonical": "oklch(0.27 0.04 240)",
+        "tonalRamp": [
+          "oklch(0.15 0.016 240)",
+          "oklch(0.26 0.028 240)",
+          "oklch(0.38 0.038 240)",
+          "oklch(0.5 0.04 240)",
+          "oklch(0.61 0.04 240)",
+          "oklch(0.73 0.034 240)",
+          "oklch(0.84 0.022 240)",
+          "oklch(0.95 0.01 240)"
+        ]
+      },
+      "danger": {
+        "role": "tertiary",
+        "displayName": "Danger",
+        "canonical": "oklch(0.5 0.18 25)",
+        "tonalRamp": [
+          "oklch(0.15 0.072 25)",
+          "oklch(0.26 0.126 25)",
+          "oklch(0.38 0.171 25)",
+          "oklch(0.5 0.18 25)",
+          "oklch(0.61 0.18 25)",
+          "oklch(0.73 0.153 25)",
+          "oklch(0.84 0.099 25)",
+          "oklch(0.95 0.045 25)"
+        ]
+      },
+      "danger-dark": {
+        "role": "tertiary",
+        "displayName": "Danger (dark)",
+        "canonical": "oklch(0.75 0.14 25)",
+        "tonalRamp": [
+          "oklch(0.15 0.056 25)",
+          "oklch(0.26 0.098 25)",
+          "oklch(0.38 0.133 25)",
+          "oklch(0.5 0.14 25)",
+          "oklch(0.61 0.14 25)",
+          "oklch(0.73 0.119 25)",
+          "oklch(0.84 0.077 25)",
+          "oklch(0.95 0.035 25)"
+        ]
+      },
+      "added": {
+        "role": "tertiary",
+        "displayName": "Added",
+        "canonical": "oklch(0.95 0.05 150)",
+        "tonalRamp": [
+          "oklch(0.15 0.02 150)",
+          "oklch(0.26 0.035 150)",
+          "oklch(0.38 0.048 150)",
+          "oklch(0.5 0.05 150)",
+          "oklch(0.61 0.05 150)",
+          "oklch(0.73 0.043 150)",
+          "oklch(0.84 0.028 150)",
+          "oklch(0.95 0.013 150)"
+        ]
+      },
+      "added-dark": {
+        "role": "tertiary",
+        "displayName": "Added (dark)",
+        "canonical": "oklch(0.28 0.05 150)",
+        "tonalRamp": [
+          "oklch(0.15 0.02 150)",
+          "oklch(0.26 0.035 150)",
+          "oklch(0.38 0.048 150)",
+          "oklch(0.5 0.05 150)",
+          "oklch(0.61 0.05 150)",
+          "oklch(0.73 0.043 150)",
+          "oklch(0.84 0.028 150)",
+          "oklch(0.95 0.013 150)"
+        ]
+      },
+      "removed": {
+        "role": "tertiary",
+        "displayName": "Removed",
+        "canonical": "oklch(0.95 0.035 20)",
+        "tonalRamp": [
+          "oklch(0.15 0.014 20)",
+          "oklch(0.26 0.025 20)",
+          "oklch(0.38 0.033 20)",
+          "oklch(0.5 0.035 20)",
+          "oklch(0.61 0.035 20)",
+          "oklch(0.73 0.03 20)",
+          "oklch(0.84 0.019 20)",
+          "oklch(0.95 0.009 20)"
+        ]
+      },
+      "removed-dark": {
+        "role": "tertiary",
+        "displayName": "Removed (dark)",
+        "canonical": "oklch(0.28 0.055 20)",
+        "tonalRamp": [
+          "oklch(0.15 0.022 20)",
+          "oklch(0.26 0.038 20)",
+          "oklch(0.38 0.052 20)",
+          "oklch(0.5 0.055 20)",
+          "oklch(0.61 0.055 20)",
+          "oklch(0.73 0.047 20)",
+          "oklch(0.84 0.03 20)",
+          "oklch(0.95 0.014 20)"
+        ]
+      },
+      "bg": {
+        "role": "neutral",
+        "displayName": "Page",
+        "canonical": "oklch(1 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "bg-dark": {
+        "role": "neutral",
+        "displayName": "Page (dark)",
+        "canonical": "oklch(0.18 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "oklch(0.97 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "panel-dark": {
+        "role": "neutral",
+        "displayName": "Panel (dark)",
+        "canonical": "oklch(0.15 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover",
+        "canonical": "oklch(0.93 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "hover-dark": {
+        "role": "neutral",
+        "displayName": "Hover (dark)",
+        "canonical": "oklch(0.23 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "canonical": "oklch(0.89 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "line-dark": {
+        "role": "neutral",
+        "displayName": "Line (dark)",
+        "canonical": "oklch(0.28 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "oklch(0.22 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Ink (dark)",
+        "canonical": "oklch(0.92 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "oklch(0.46 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "muted-dark": {
+        "role": "neutral",
+        "displayName": "Muted (dark)",
+        "canonical": "oklch(0.7 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Only where there is no vault yet."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "The name of a view."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "The whole interface."
+      },
+      "note": {
+        "displayName": "Note",
+        "purpose": "The text of a note. The user sets its size."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Who and when, and the status bar."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Diffs and code."
+      }
+    },
+    "shadows": [
+      {
+        "name": "menu",
+        "value": "0 6px 20px oklch(0 0 0 / 0.16)",
+        "purpose": "Menus and completions."
+      },
+      {
+        "name": "dialog",
+        "value": "0 8px 30px oklch(0 0 0 / 0.18)",
+        "purpose": "The palette, the quick switcher and prompts."
+      },
+      {
+        "name": "pane-in-use",
+        "value": "inset 0 -1px 0 var(--accent)",
+        "purpose": "Under the bar of the pane in use."
+      },
+      {
+        "name": "drop-target",
+        "value": "inset 0 0 0 2px var(--accent)",
+        "purpose": "Where something dragged would land."
+      }
+    ],
+    "motion": [
+      {
+        "name": "chevron",
+        "value": "transform 120ms ease-out",
+        "purpose": "A folder's chevron turning. Off with reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "turn-memo-beside",
+        "value": "720px",
+        "purpose": "A container width: a turn puts its memo beside its changes."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "The standard button, for most actions.",
+      "html": "<button class=\"ds-button\">Settings</button>",
+      "css": ".ds-button { font: 13px / 1.4 system-ui, sans-serif; color: var(--ink); padding: 4px 11px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); } .ds-button:hover:not(:disabled) { background: var(--hover); } .ds-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } .ds-button:disabled { opacity: 0.5; }"
+    },
+    {
+      "name": "Main Button",
+      "kind": "button",
+      "refersTo": "button-main",
+      "description": "The one main action in a group.",
+      "html": "<button class=\"ds-button ds-button-main\">Allow</button>",
+      "css": ".ds-button { font: 13px / 1.4 system-ui, sans-serif; color: var(--ink); padding: 4px 11px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); } .ds-button:hover:not(:disabled) { background: var(--hover); } .ds-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } .ds-button:disabled { opacity: 0.5; } .ds-button-main { border-color: var(--accent); background: var(--accent); color: var(--on-accent); } .ds-button-main:hover:not(:disabled) { background: var(--accent-hover); }"
+    },
+    {
+      "name": "Sidebar Buttons",
+      "kind": "nav",
+      "refersTo": "icon-button",
+      "description": "Icon buttons that choose what the sidebar shows, one of them with a count.",
+      "html": "<div class=\"ds-ribbon\"><button class=\"ds-icon ds-on\" aria-label=\"Files\" aria-pressed=\"true\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8\"/><path d=\"M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z\"/><path d=\"M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1\"/></svg></button><button class=\"ds-icon\" aria-label=\"Review, 1 turn\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\"/><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11\"/></svg><span class=\"ds-count\">1</span></button></div>",
+      "css": ".ds-ribbon { display: flex; gap: 2px; padding: 6px; background: var(--panel); } .ds-icon { position: relative; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius); background: none; color: var(--muted); } .ds-icon:hover { background: var(--hover); color: var(--ink); } .ds-icon:active { background: var(--line); } .ds-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } .ds-on { background: var(--selected); color: var(--ink); } .ds-count { position: absolute; top: 0; right: 0; min-width: 13px; padding: 0 3px; border-radius: 7px; background: var(--accent); color: var(--on-accent); font: 600 9px/13px system-ui, sans-serif; text-align: center; }"
+    },
+    {
+      "name": "Panel Tabs",
+      "kind": "nav",
+      "description": "Words that choose what a panel shows.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button class=\"ds-tab\" role=\"tab\" aria-selected=\"true\">Backlinks</button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">History</button></div>",
+      "css": ".ds-tabs { display: flex; gap: 2px; padding: 6px; background: var(--panel); } .ds-tab { font: 13px / 1.4 system-ui, sans-serif; padding: 4px 8px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); } .ds-tab:hover { background: var(--hover); color: var(--ink); } .ds-tab[aria-selected=\"true\"] { background: var(--selected); color: var(--ink); } .ds-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "A field for one line of text.",
+      "html": "<input class=\"ds-field\" type=\"search\" placeholder=\"Search\" aria-label=\"Search\">",
+      "css": ".ds-field { font: 13px / 1.4 system-ui, sans-serif; color: var(--ink); width: 100%; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); } .ds-field::placeholder { color: var(--muted); } .ds-field:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }"
+    },
+    {
+      "name": "Row",
+      "kind": "custom",
+      "refersTo": "row",
+      "description": "A note in the list, at rest and chosen.",
+      "html": "<div class=\"ds-rows\"><div class=\"ds-row\">Plan</div><div class=\"ds-row ds-row-on\">Other</div></div>",
+      "css": ".ds-rows { font: 13px / 1.4 system-ui, sans-serif; color: var(--ink); padding: 6px; background: var(--panel); } .ds-row { display: flex; align-items: center; height: 26px; padding: 0 8px; border-radius: var(--radius); cursor: default; } .ds-row:hover { background: var(--hover); } .ds-row-on, .ds-row-on:hover { background: var(--selected); }"
+    },
+    {
+      "name": "Menu",
+      "kind": "custom",
+      "description": "A menu that floats over the page.",
+      "html": "<div class=\"ds-menu\"><button>Rename</button><button class=\"ds-danger\">Delete</button></div>",
+      "css": ".ds-menu { width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); box-shadow: 0 6px 20px oklch(0 0 0 / 0.16); } .ds-menu button { font: 13px / 1.4 system-ui, sans-serif; color: var(--ink); display: block; width: 100%; padding: 5px 10px; border: 0; border-radius: 4px; background: none; text-align: left; } .ds-menu button:hover, .ds-menu button:focus-visible { background: var(--hover); } .ds-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } .ds-menu .ds-danger { color: var(--danger); }"
+    },
+    {
+      "name": "Turn",
+      "kind": "custom",
+      "description": "What was done, by whom, and whether it waits for review.",
+      "html": "<button class=\"ds-turn\"><span>Expand the plan</span><span class=\"ds-who\"><span>researcher · 3:12 PM</span><span class=\"ds-status\">To review</span></span></button>",
+      "css": ".ds-turn { font: 13px / 1.4 system-ui, sans-serif; color: var(--ink); display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius); background: none; text-align: left; } .ds-turn:hover { background: var(--hover); } .ds-turn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } .ds-who { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; } .ds-status { color: var(--ink); }"
+    },
+    {
+      "name": "Approval",
+      "kind": "card",
+      "description": "What an agent may do only if you allow it, with its diff.",
+      "html": "<section class=\"ds-approval\"><h3>Change Plan.md</h3><div class=\"ds-diff\"><div class=\"ds-removed\"><span>−</span>Ship in May</div><div class=\"ds-added\"><span>+</span>Ship in June</div></div><div class=\"ds-actions\"><button class=\"ds-button\">Deny</button><button class=\"ds-button ds-button-main\">Allow</button></div></section>",
+      "css": ".ds-approval { font: 13px / 1.4 system-ui, sans-serif; color: var(--ink); padding: 12px 14px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--bg); } .ds-approval h3 { margin: 0 0 6px; font-size: 13px; } .ds-diff { margin-bottom: 10px; padding: 6px 0; border: 1px solid var(--line); border-radius: var(--radius); font: 12.5px / 1.55 var(--mono); } .ds-diff > div { display: grid; grid-template-columns: 24px 1fr; } .ds-diff span { color: var(--muted); text-align: center; } .ds-added { background: var(--added); } .ds-removed { background: var(--removed); } .ds-actions { display: flex; justify-content: end; gap: 8px; } .ds-button { font: 13px / 1.4 system-ui, sans-serif; color: var(--ink); padding: 4px 11px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); } .ds-button:hover:not(:disabled) { background: var(--hover); } .ds-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } .ds-button:disabled { opacity: 0.5; } .ds-button-main { border-color: var(--accent); background: var(--accent); color: var(--on-accent); } .ds-button-main:hover:not(:disabled) { background: var(--accent-hover); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Marked Manuscript",
+    "overview": "The page is yours. Other hands may work on it, and where they do they leave marks you can see, read and strike out. Everything else on screen is there to hold the page still.\n\nThe interface is quiet and exact. It is compact, gray and flat, set in the system's own typeface, and it recedes until you need it. Color is kept for meaning: Sienna is what you can act on or have chosen, and Blue Pencil is where an agent has been. Nothing is there for decoration.\n\nIt should read as a good desktop app and not as a website. It must not drift toward AI-product gloss (purple gradients, sparkles, glows, agents as magic or as characters), playful productivity (emoji, illustrations, mascots, celebration), or a hacker terminal (monospace everywhere, neon on black).",
+    "keyCharacteristics": [
+      "Gray without a tint, with one accent and one marking color.",
+      "Light and dark as equals: every color is a pair, and follows the system unless the user chooses.",
+      "System typefaces, small and steady. The note is larger than the interface around it.",
+      "Flat regions divided by tone and one-pixel lines.",
+      "Almost no motion."
+    ],
+    "rules": [
+      {
+        "name": "The Two Hands Rule",
+        "body": "Sienna is the person and Blue Pencil is the agent. Never use blue for a button, a link or a selection, or Sienna to mark what an agent did.",
+        "section": "colors"
+      },
+      {
+        "name": "The Never Color Alone Rule",
+        "body": "A color with a meaning comes with a word, a symbol or a shape: `+` and `−` in a diff, a ring in the graph, a line through a reverted turn.",
+        "section": "colors"
+      },
+      {
+        "name": "The Plain Gray Rule",
+        "body": "Neutrals have no chroma. Don't warm or cool them.",
+        "section": "colors"
+      },
+      {
+        "name": "The Sentence Case Rule",
+        "body": "Headings, buttons and labels are in sentence case. No capitals, letter spacing or small labels above headings. NOMOJI, the name, is the exception.",
+        "section": "typography"
+      },
+      {
+        "name": "The Note Is Larger Rule",
+        "body": "No text in the interface outranks the note, apart from a view's title and the screen before a vault is open.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat By Default Rule",
+        "body": "Separate with a tone or a line first. Use a shadow when something floats, and elsewhere only with a reason.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** use the variables in `web/app/app.css`, and give any new color a light and a dark value.",
+      "**Do** use Sienna for what the person can do or has chosen, and Blue Pencil for what an agent did.",
+      "**Do** use the shared `.button`, `.button.main` and `.icon-button` styles before writing new ones.",
+      "**Do** keep one main button at most in a group.",
+      "**Do** show focus with the 2px Sienna outline.",
+      "**Do** meet WCAG 2.2 AA in both themes: 4.5:1 for text, and 3:1 for the edges of controls and for focus."
+    ],
+    "donts": [
+      "**Don't** use purple gradients, sparkles or glows, or present agents as magic or as characters.",
+      "**Don't** use emoji, illustrations, mascots or celebratory animation.",
+      "**Don't** set the interface in monospace, or use neon on black.",
+      "**Don't** rely on color alone to carry a meaning.",
+      "**Don't** load fonts, icons or images from the web. They must ship with the app.",
+      "**Don't** copy what falls short today:\n  - The Line border of fields and buttons is about 1.3:1 on Page. Where the border is all that marks a field, 3:1 is needed.\n  - Blue Pencil Wash is about 1.2:1 on Page, and the only visible sign in a note that an agent changed it, apart from a tooltip on hover.\n  - Items in menus show focus only with the hover fill."
+    ]
+  }
+}
