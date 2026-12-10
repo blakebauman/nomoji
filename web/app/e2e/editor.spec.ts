@@ -11,6 +11,7 @@ test("edits are saved as one turn", async ({ page, vault }) => {
   await page.keyboard.press("ControlOrMeta+w");
   await expect(tab(page, "a")).toBeHidden();
   expect(await readFile(vault.file("a.md"), "utf8")).toBe("Hello again one\r\ntwo\r\n");
+  await expect.poll(async () => (await vault.turns())[0]?.state).toBe("completed");
   const [turn, ...others] = await vault.turns();
   expect(others).toEqual([]);
   expect(turn).toMatchObject({

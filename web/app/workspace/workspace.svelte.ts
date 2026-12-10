@@ -13,6 +13,8 @@ import { basename, rebase, unusedPath, within } from "./paths";
 
 type Result<T> = { status: "ok"; data: T } | { status: "error"; error: IpcError };
 
+const UNSAVED = "Some changes couldn't be saved, so the vault is still open.";
+
 /** The open vault and everything the window shows of it. */
 export class Workspace {
   ready = $state(false);
@@ -21,6 +23,7 @@ export class Workspace {
   /** A folder with so many files that opening it needs the user's confirmation. */
   largeFolder = $state.raw<string | null>(null);
   vault = $state.raw<VaultInfo | null>(null);
+  /** Other vaults opened lately, newest first. */
   recentVaults = $state.raw<VaultInfo[]>([]);
   entries = $state.raw<EntryInfo[]>([]);
   tabs = $state<Buffer[]>([]);
@@ -55,9 +58,18 @@ export class Workspace {
   }
 
   async #begin() {
-    const vault = await commands.currentVault();
-    if (vault) await this.#show(vault);
-    else this.recentVaults = await commands.recentVaults();
+    try {
+      const vault = await commands.currentVault();
+      if (vault) {
+        await this.#show(vault);
+      } else {
+        await this.#listRecent();
+        const [last] = this.recentVaults;
+        if (last) await this.openVault(last.path, false);
+      }
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : String(error);
+    }
     this.ready = true;
   }
 
@@ -74,12 +86,26 @@ export class Workspace {
   async openVault(path: string, allowLarge: boolean) {
     this.error = null;
     this.largeFolder = null;
+    if (path === this.vault?.path) return;
     this.opening = { path };
     try {
+      // Let the editors go first, so that nothing can be typed after saving.
+      await tick();
+      if (!(await this.saveAll())) {
+        this.error = UNSAVED;
+        return;
+      }
       const result = await commands.openVault(path, allowLarge);
       if (result.status === "ok") await this.#show(result.data);
       else if (result.error.kind === "largeFolder") this.largeFolder = path;
       else if (result.error.kind !== "cancelled") this.error = result.error.message;
+      // Opening closes the last vault before it can fail.
+      if (result.status === "error" && this.vault && !(await commands.currentVault())) {
+        this.#clear(null);
+        await this.#listRecent();
+      }
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : String(error);
     } finally {
       this.opening = null;
     }
@@ -87,16 +113,18 @@ export class Workspace {
 
   /** Goes back to choosing a vault, unless something can't be saved. */
   async closeVault() {
+    const { vault } = this;
+    // Let the editors go first, so that nothing can be typed after saving.
+    this.vault = null;
+    await tick();
     if (!(await this.saveAll())) {
-      this.error = "Some changes couldn't be saved, so the vault is still open.";
+      this.vault = vault;
+      this.error = UNSAVED;
       return;
     }
     await commands.closeVault();
-    this.recentVaults = await commands.recentVaults();
-    this.tabs = [];
-    this.activePath = null;
-    this.entries = [];
-    this.vault = null;
+    this.#clear(null);
+    await this.#listRecent();
     this.error = null;
   }
 
@@ -105,11 +133,21 @@ export class Workspace {
   }
 
   async #show(vault: VaultInfo) {
+    this.#clear(vault);
+    await this.refresh();
+    await this.#listRecent();
+  }
+
+  #clear(vault: VaultInfo | null) {
     this.tabs = [];
     this.activePath = null;
     this.entries = [];
     this.vault = vault;
-    await this.refresh();
+  }
+
+  async #listRecent() {
+    const vaults = await commands.recentVaults();
+    this.recentVaults = vaults.filter(({ path }) => path !== this.vault?.path);
   }
 
   async refresh() {
@@ -167,8 +205,11 @@ export class Workspace {
   }
 
   /** Creates and opens an empty note. Returns its path. */
-  async createNote(folder: string): Promise<string | undefined> {
-    const path = unusedPath(this.#paths(), folder, "Untitled", ".md");
+  createNote(folder: string): Promise<string | undefined> {
+    return this.createNoteAt(unusedPath(this.#paths(), folder, "Untitled", ".md"));
+  }
+
+  async createNoteAt(path: string): Promise<string | undefined> {
     if ((await this.#run(commands.createNote(path))) === undefined) return;
     await this.refresh();
     await this.openNote(path);

@@ -22,6 +22,12 @@
     return [...tabs, ...files.map((entry) => entry.path)];
   });
   const results = $derived(search(paths, query, LIMIT));
+  const newPath = $derived.by(() => {
+    const name = query.trim();
+    const path = `${name}.md`;
+    return name && !paths.some((other) => other.toLowerCase() === path.toLowerCase()) ? path : null;
+  });
+  const count = $derived(results.length + (newPath ? 1 : 0));
 
   export function show() {
     // The input must be there for the dialog to focus it.
@@ -34,13 +40,16 @@
   }
 
   export function isOpen() {
-    return open;
+    // `open` is out of date until the dialog's close event.
+    return dialog.open;
   }
 
-  async function choose(path: string | undefined) {
-    if (path === undefined) return;
+  async function choose(index: number) {
+    const path = results[index];
+    const created = path === undefined ? newPath : null;
     dialog.close();
-    await workspace.openNote(path);
+    if (path !== undefined) await workspace.openNote(path);
+    else if (created !== null) await workspace.createNoteAt(created);
     await workspace.focusEditor();
   }
 
@@ -48,9 +57,9 @@
     if (event.isComposing) return;
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (event.key === "Enter") {
-      choose(results[selected]);
-    } else if (step && results.length) {
-      selected = (selected + step + results.length) % results.length;
+      if (selected < count) choose(selected);
+    } else if (step && count) {
+      selected = (selected + step + count) % count;
       await tick();
       list?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
     } else if (!step) {
@@ -64,7 +73,10 @@
 <dialog
   bind:this={dialog}
   aria-label="Go to note"
-  onclose={() => (open = false)}
+  onclose={() => {
+    // This comes late, when it may be open again.
+    open = dialog.open;
+  }}
   onpointerdown={(event) => event.target === dialog && dialog.close()}
 >
   {#if open}
@@ -75,8 +87,8 @@
         aria-label="Find a note"
         aria-expanded="true"
         aria-controls="switcher-results"
-        aria-activedescendant={results.length ? `switcher-${selected}` : undefined}
-        placeholder="Find a note"
+        aria-activedescendant={count ? `switcher-${selected}` : undefined}
+        placeholder="Find or create a note"
         autocomplete="off"
         spellcheck="false"
         bind:value={query}
@@ -91,16 +103,28 @@
             aria-selected={index === selected}
             aria-label={path}
             onpointermove={() => (selected = index)}
-            onclick={() => choose(path)}
+            onclick={() => choose(index)}
             onkeydown={() => {}}
           >
             <span>{title(path)}</span>
             <span class="folder">{parent(path)}</span>
           </li>
         {/each}
+        {#if newPath}
+          <li
+            id="switcher-{results.length}"
+            role="option"
+            aria-selected={selected === results.length}
+            onpointermove={() => (selected = results.length)}
+            onclick={() => choose(results.length)}
+            onkeydown={() => {}}
+          >
+            <span>Create “{query.trim()}”</span>
+          </li>
+        {/if}
       </ul>
-      {#if !results.length}
-        <p role="status">No notes match.</p>
+      {#if !count}
+        <p role="status">No notes yet. Type a name to create one.</p>
       {/if}
     </div>
   {/if}

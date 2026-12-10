@@ -137,7 +137,14 @@ export class TestVault {
   }
 }
 
-export const test = base.extend<{ vault: TestVault }>({
+export const test = base.extend<{ vault: TestVault; config: string }>({
+  /** The folder for what is remembered between runs of the app. */
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured argument.
+  config: async ({}, use) => {
+    const path = await mkdtemp(join(tmpdir(), "nomoji-config-"));
+    await use(path);
+    await rm(path, { recursive: true, force: true, maxRetries: 5 });
+  },
   // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured argument.
   vault: async ({}, use) => {
     const path = await mkdtemp(join(tmpdir(), "nomoji-"));
@@ -145,13 +152,11 @@ export const test = base.extend<{ vault: TestVault }>({
     await rm(path, { recursive: true, force: true, maxRetries: 5 });
   },
   // Depends on `vault` so that the core has stopped before the folder is removed.
-  page: async ({ page, vault }, use) => {
-    const config = await mkdtemp(join(tmpdir(), "nomoji-config-"));
+  page: async ({ page, vault, config }, use) => {
     const core = new Core(vault.path, config);
     await connect(page, core);
     await use(page);
     await core.stop();
-    await rm(config, { recursive: true, force: true, maxRetries: 5 });
   },
 });
 

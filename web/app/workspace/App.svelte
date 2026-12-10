@@ -12,11 +12,15 @@
   let explorer = $state<Explorer>();
   let switcher = $state<QuickSwitcher>();
 
+  const showing = $derived(
+    workspace.vault !== null && workspace.opening === null && workspace.largeFolder === null,
+  );
+
   const isMac = navigator.platform.startsWith("Mac");
   const modifier = isMac ? "⌘" : "Ctrl+";
 
   function shortcut(event: KeyboardEvent) {
-    if (!workspace.vault || switcher?.isOpen()) return;
+    if (!showing || switcher?.isOpen()) return;
     const key = event.key.toLowerCase();
     if (event.ctrlKey && key === "tab") {
       workspace.cycleTabs(event.shiftKey ? -1 : 1);
@@ -37,7 +41,7 @@
 
 <svelte:window onkeydown={shortcut} onblur={() => workspace.saveAll()} />
 
-{#if workspace.vault}
+{#if showing}
   <div class="workspace">
     <Explorer bind:this={explorer} {workspace} />
     <main>
@@ -50,7 +54,7 @@
     </main>
   </div>
   <QuickSwitcher bind:this={switcher} {workspace} />
-{:else if workspace.ready}
+{:else if workspace.ready || workspace.opening}
   <Welcome {workspace} />
 {/if}
 

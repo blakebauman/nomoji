@@ -35,6 +35,9 @@
     <div class="actions">
       <button onclick={() => workspace.pickVault()}>Choose another folder</button>
       <button class="quiet" onclick={() => workspace.openVault(large, true)}>Open anyway</button>
+      {#if workspace.vault}
+        <button class="quiet" onclick={() => (workspace.largeFolder = null)}>Cancel</button>
+      {/if}
     </div>
   {:else}
     <h1>Open a vault</h1>
