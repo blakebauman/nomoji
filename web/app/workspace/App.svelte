@@ -63,6 +63,8 @@
       { id: "pane.previous", name: "Previous pane", shortcut: "Mod+Alt+ArrowLeft", when: split, run: () => workspace.cyclePanes(-1) },
       { id: "details.backlinks", name: "Show or hide backlinks", shortcut: "Mod+Shift+B", run: () => toggle("backlinks") },
       { id: "details.history", name: "Show or hide the note's history", shortcut: "Mod+Shift+H", run: () => toggle("history") },
+      { id: "details.graph", name: "Show or hide the note's graph", run: () => toggle("graph") },
+      { id: "graph", name: "Show the vault's graph", shortcut: "Mod+Shift+G", run: () => workspace.showGraph() },
       { id: "settings", name: "Settings", shortcut: "Mod+,", run: () => workspace.showSettings() },
       { id: "theme.system", name: "Theme: as the computer is set", run: () => workspace.settings.change({ theme: "system" }) },
       { id: "theme.light", name: "Theme: light", run: () => workspace.settings.change({ theme: "light" }) },

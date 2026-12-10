@@ -3,6 +3,7 @@
   import Columns2 from "@lucide/svelte/icons/columns-2";
   import PanelRight from "@lucide/svelte/icons/panel-right";
   import AgentView from "../features/agents/AgentView.svelte";
+  import GraphView from "../features/graph/GraphView.svelte";
   import SettingsView from "../features/settings/SettingsView.svelte";
   import TurnView from "../features/turn-timeline/TurnView.svelte";
   import { describe } from "./commands.svelte";
@@ -87,6 +88,8 @@
         <TurnView {workspace} id={pane.view.turn} />
       {:else if "agent" in pane.view}
         <AgentView {workspace} id={pane.view.agent} />
+      {:else if "graph" in pane.view}
+        <GraphView {workspace} />
       {:else}
         <SettingsView {workspace} />
       {/if}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import Backlinks from "../features/backlinks/Backlinks.svelte";
+  import LocalGraph from "../features/graph/LocalGraph.svelte";
   import Timeline from "../features/turn-timeline/Timeline.svelte";
   import type { DetailsPane, Workspace } from "./workspace.svelte";
 
@@ -9,14 +10,17 @@
   const PANES: { id: DetailsPane; name: string }[] = [
     { id: "backlinks", name: "Backlinks" },
     { id: "history", name: "History" },
+    { id: "graph", name: "Graph" },
   ];
   const name = $derived(PANES.find(({ id }) => id === workspace.details)?.name);
   let list: HTMLElement;
 
   async function keydown(event: KeyboardEvent) {
-    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!step) return;
     event.preventDefault();
-    workspace.details = workspace.details === "history" ? "backlinks" : "history";
+    const at = PANES.findIndex(({ id }) => id === workspace.details);
+    workspace.details = PANES[(at + step + PANES.length) % PANES.length]?.id ?? "backlinks";
     await tick();
     list.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
   }
@@ -35,9 +39,11 @@
       >
     {/each}
   </div>
-  <div class="pane" role="tabpanel" id="details" aria-labelledby="details-tab-{workspace.details}">
+  <div class="pane" class:graph={workspace.details === "graph"} role="tabpanel" id="details" aria-labelledby="details-tab-{workspace.details}">
     {#if workspace.details === "backlinks"}
       <Backlinks {workspace} />
+    {:else if workspace.details === "graph"}
+      <LocalGraph {workspace} />
     {:else if workspace.activePath === null}
       <p>Open a note to see its history.</p>
     {:else}
@@ -87,6 +93,12 @@
     min-height: 0;
     padding: 6px 6px 24px;
     overflow-y: auto;
+  }
+
+  .graph {
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
   }
 
   p {

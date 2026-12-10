@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Waypoints from "@lucide/svelte/icons/waypoints";
   import Bot from "@lucide/svelte/icons/bot";
   import Files from "@lucide/svelte/icons/files";
   import History from "@lucide/svelte/icons/rotate-ccw-clock";
@@ -155,6 +156,9 @@
       </button>
     {/each}
   </div>
+  <button class="icon-button" aria-label="Graph" title="Graph" onclick={() => workspace.showGraph()}>
+    <Waypoints size={16} />
+  </button>
   {#each plugins.ribbon.all as { key, item } (key)}
     <button class="icon-button" aria-label={item.name} title={item.name} onclick={() => item.run()}>
       <PluginIcon path={item.icon} />

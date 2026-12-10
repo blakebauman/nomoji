@@ -17,6 +17,7 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { tick } from "svelte";
 import { Agents } from "../features/agents/agents.svelte";
+import { Graph } from "../features/graph/graph.svelte";
 import { search } from "../features/quick-switcher/search";
 import { Settings } from "../features/settings/settings.svelte";
 import { Plugins } from "../plugin-host/plugins.svelte";
@@ -41,9 +42,13 @@ export interface LinkPrompt {
 }
 
 /** What is shown in place of a note. An agent without an id is a new one. */
-export type View = { turn: string } | { agent: string | null } | { settings: true };
+export type View =
+  | { turn: string }
+  | { agent: string | null }
+  | { settings: true }
+  | { graph: true };
 
-export type DetailsPane = "backlinks" | "history";
+export type DetailsPane = "backlinks" | "history" | "graph";
 
 let nextPane = 1;
 
@@ -94,6 +99,7 @@ export class Workspace {
   indexVersion = $state(0);
   readonly agents = new Agents();
   readonly commands = new Commands();
+  readonly graph = new Graph();
   readonly plugins = new Plugins(this);
   readonly settings = new Settings((message) => {
     this.error = message;
@@ -310,8 +316,8 @@ export class Workspace {
         this.pane = last && panesIn(layout).includes(last) ? last : firstOf(layout);
       }
       this.sidebar = saved.sidebar;
-      const details = saved.details;
-      this.details = details === "backlinks" || details === "history" ? details : null;
+      const sides = ["backlinks", "history", "graph"] as const;
+      this.details = sides.find((side) => side === saved.details) ?? null;
     }
     // Drafts of notes that had no tab.
     for (const tab of this.tabs) {
@@ -353,6 +359,7 @@ export class Workspace {
     this.layout = { pane: new Pane() };
     this.pane = firstOf(this.layout);
     this.plugins.clear();
+    this.graph.clear();
     this.settings.clear();
     this.entries = [];
     this.unreviewed = [];
@@ -637,6 +644,10 @@ export class Workspace {
 
   showSettings() {
     this.#view({ settings: true });
+  }
+
+  showGraph() {
+    this.#view({ graph: true });
   }
 
   /** The turn that is shown, if any. */
