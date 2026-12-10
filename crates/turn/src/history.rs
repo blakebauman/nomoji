@@ -108,24 +108,32 @@ impl Session {
         Ok(found)
     }
 
-    /// The agents' last turn on each file that is still there, by where it is now.
+    /// The agents' last turn on each file that is still there, by where it is now. Those that were
+    /// reverted don't count.
     pub fn agent_touches(&mut self) -> Result<BTreeMap<String, TurnRecord>, SessionError> {
-        let mut found: BTreeMap<String, &TurnRecord> = BTreeMap::new();
+        let mut found: BTreeMap<String, Vec<&TurnRecord>> = BTreeMap::new();
         for turn in self.turns()?.values() {
             for change in &turn.changes {
                 if let Some(from) = &change.from
-                    && let Some(touch) = found.remove(from)
+                    && let Some(touches) = found.remove(from)
                 {
-                    found.insert(change.path.clone(), touch);
+                    found.insert(change.path.clone(), touches);
+                }
+                if let Some(reverted) = &turn.reverts
+                    && let Some(touches) = found.get_mut(&change.path)
+                {
+                    touches.retain(|touch| touch.turn != *reverted);
                 }
                 if change.op == Op::Deleted {
                     found.remove(&change.path);
                 } else if matches!(turn.actor, Actor::Agent(_)) {
-                    found.insert(change.path.clone(), turn);
+                    found.entry(change.path.clone()).or_default().push(turn);
                 }
             }
         }
-        Ok(found.into_iter().map(|(path, turn)| (path, turn.clone())).collect())
+        let last =
+            |(path, touches): (String, Vec<&TurnRecord>)| Some((path, (*touches.last()?).clone()));
+        Ok(found.into_iter().filter_map(last).collect())
     }
 
     /// Where the file that `change` left is now, according to the turns after `turn`.

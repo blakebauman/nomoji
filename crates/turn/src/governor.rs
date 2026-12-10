@@ -927,6 +927,7 @@ fn remove_if_undone(record: &mut TurnRecord, index: usize) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::fs;
     use std::path::Path;
 
@@ -989,6 +990,7 @@ mod tests {
             vec![edit("a.md", "", "1"), edit("b.md", "", "1"), create("gone.md", "")],
             vec![edit("a.md", "1", "2")],
         ];
+        let mut turns = Vec::new();
         for (agent, writes) in ["one", "two"].into_iter().zip(writes) {
             let turn = fixture.start(request(agent, "**"));
             for write in &writes {
@@ -997,15 +999,28 @@ mod tests {
             }
             let memo = Memo { body: "Done".into(), ..Memo::default() };
             fixture.session.complete_turn(&turn, &memo).unwrap();
+            turns.push(turn);
         }
         fixture.session.move_entry(&path("b.md"), &path("moved.md"), &[]).unwrap();
         fixture.session.create_note(&path("b.md"), "").unwrap();
         fixture.session.trash_entry(&path("gone.md")).unwrap();
-        let found = fixture.session.agent_touches().unwrap();
-        let found: Vec<_> =
-            found.iter().map(|(path, turn)| (path.as_str(), turn.actor.to_string())).collect();
-        let expected = [("a.md", "agent:two"), ("moved.md", "agent:one")];
-        assert_eq!(found, expected.map(|(path, actor)| (path, actor.to_owned())));
+        let mut check = |expected: &[(&str, &str)], revert: &str| {
+            let found = fixture.session.agent_touches().unwrap();
+            let found: Vec<_> =
+                found.iter().map(|(path, turn)| (path.clone(), turn.actor.to_string())).collect();
+            let expected: Vec<_> = expected
+                .iter()
+                .map(|(path, actor)| ((*path).to_owned(), (*actor).to_owned()))
+                .collect();
+            assert_eq!(found, expected);
+            let plan = fixture.session.plan_revert(revert).unwrap();
+            let seen: Vec<_> =
+                plan.files.iter().map(|file| (file.path.clone(), file.current)).collect();
+            fixture.session.revert(revert, &seen, &BTreeMap::new()).unwrap();
+        };
+        check(&[("a.md", "agent:two"), ("moved.md", "agent:one")], &turns[1]);
+        check(&[("a.md", "agent:one"), ("moved.md", "agent:one")], &turns[0]);
+        assert_eq!(fixture.session.agent_touches().unwrap(), BTreeMap::new());
     }
 
     impl Fixture {
