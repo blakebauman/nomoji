@@ -22,6 +22,8 @@
   /** The last row the user was on, by path. */
   let current = $state<string | null>(null);
   let renaming = $state<string | null>(null);
+  /** The new note being named, which takes the keyboard afterwards. */
+  let naming: string | null = null;
   let cut = $state<string | null>(null);
   let dragging = $state<string | null>(null);
   /** The folder a drop would go into. `""` is the vault. */
@@ -59,7 +61,9 @@
   }
 
   export async function newNote() {
-    startRenaming(await workspace.createNote(targetFolder()));
+    const path = await workspace.createNote(targetFolder());
+    naming = path ?? null;
+    startRenaming(path);
   }
 
   async function newFolder() {
@@ -78,12 +82,15 @@
     // Removing the input blurs it, which would finish a second time.
     if (renaming !== path) return;
     renaming = null;
+    const isNew = naming === path;
+    naming = null;
     const trimmed = name?.trim();
     let to = path;
     if (trimmed?.includes("/")) workspace.error = "A name can't contain a slash.";
     else if (trimmed) to = join(parent(path), trimmed + hiddenExtension(path));
     if (to !== path) await move(path, to, refocus);
     else if (refocus) await focus(path);
+    if (isNew && refocus) await workspace.focusEditor();
   }
 
   async function move(from: string, to: string, refocus = true) {
@@ -110,7 +117,7 @@
 
   function activate(row: Row) {
     current = row.path;
-    if (!row.folder) workspace.openNote(row.path);
+    if (!row.folder) workspace.openNote(row.path).then(() => workspace.focusEditor());
     else if (!expanded.delete(row.path)) expanded.add(row.path);
   }
 

@@ -20,9 +20,15 @@ importers:
 
   app:
     dependencies:
+      '@nomoji/editor':
+        specifier: workspace:*
+        version: link:../editor
       '@nomoji/ipc':
         specifier: workspace:*
         version: link:../ipc
+      '@tauri-apps/api':
+        specifier: ^2.13.0
+        version: 2.13.0
     devDependencies:
       '@playwright/test':
         specifier: ^1.65.2
@@ -48,15 +54,25 @@ importers:
 
   editor:
     dependencies:
+      '@codemirror/commands':
+        specifier: ^6.11.2
+        version: 6.11.2
       '@codemirror/lang-markdown':
         specifier: ^6.5.3
         version: 6.5.3
+      '@codemirror/language':
+        specifier: ^6.13.1
+        version: 6.13.1
       '@codemirror/state':
         specifier: ^6.7.6
         version: 6.7.6
       '@codemirror/view':
         specifier: ^6.44.2
         version: 6.44.2
+    devDependencies:
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@24.19.4)(vite@8.4.2(@types/node@24.19.4))
 
   ipc:
     dependencies:
@@ -145,6 +161,9 @@ packages:
 
   '@codemirror/autocomplete@6.20.4':
     resolution: {integrity: sha512-yF8RhOf2SXlg00+qtupzLhrglcas61boqaONiNcbPIebHCpJocpqTBA6dyrtUrQO47hqyTdeob/3XnYilT7TaQ==}
+
+  '@codemirror/commands@6.11.2':
+    resolution: {integrity: sha512-NbH6Q9lmcXvf9s5/mMJIwL2Hjl2NEdsN/dDlezGnaFOQgNZ59dT7ndKUf21/PIjJacD/Ti2Ifi4TsBkO6WHvsg==}
 
   '@codemirror/lang-css@6.3.1':
     resolution: {integrity: sha512-kr5fwBGiGtmz6l0LSJIbno9QrifNMUusivHbnA1H6Dmqy4HZFte3UAICix1VuKo0lMPKQr2rqB+0BkKi/S3Ejg==}
@@ -851,6 +870,13 @@ snapshots:
     optional: true
 
   '@codemirror/autocomplete@6.20.4':
+    dependencies:
+      '@codemirror/language': 6.13.1
+      '@codemirror/state': 6.7.6
+      '@codemirror/view': 6.44.2
+      '@lezer/common': 1.5.7
+
+  '@codemirror/commands@6.11.2':
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6

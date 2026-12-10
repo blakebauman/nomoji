@@ -25,17 +25,20 @@
 
 {#if workspace.tabs.length}
   <div class="tabs" role="tablist" aria-label="Open notes" bind:this={list}>
-    {#each workspace.tabs as tab (tab.path)}
+    {#each workspace.tabs as tab (tab)}
       {@const selected = tab.path === workspace.activePath}
       <div class="tab" class:selected role="presentation">
         <button
           class="name"
           role="tab"
           aria-selected={selected}
-          aria-controls="note"
+          aria-controls="note-{tab.id}"
           tabindex={selected ? 0 : -1}
           title={tab.path}
-          onclick={() => (workspace.activePath = tab.path)}
+          onclick={() => {
+            workspace.activePath = tab.path;
+            workspace.focusEditor();
+          }}
           onauxclick={(event) => middleClick(event, tab.path)}
           onkeydown={(event) => keydown(event, tab.path)}>{title(tab.path)}</button
         >

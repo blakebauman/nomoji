@@ -1,9 +1,9 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { test as base, type Page } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
 
 /** What the Rust core sends back: see `apps/desktop/examples/e2e-bridge.rs`. */
 type Message =
@@ -76,6 +76,7 @@ async function connect(page: Page, core: Core) {
           return args.handler;
         }
         if (cmd === "plugin:event|unlisten") return listeners.delete(args.eventId);
+        if (cmd === "plugin:window|destroy") return Object.assign(window, { __closed: true });
         const invoke = Reflect.get(window, "__coreInvoke");
         const result: { ok: unknown } | { error: unknown } = await invoke(cmd, args);
         if ("error" in result) throw result.error;
@@ -83,7 +84,10 @@ async function connect(page: Page, core: Core) {
       },
     };
     Object.assign(window, {
-      __TAURI_INTERNALS__: internals,
+      __TAURI_INTERNALS__: {
+        ...internals,
+        metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
+      },
       __TAURI_EVENT_PLUGIN_INTERNALS__: {
         unregisterListener: (_event: string, id: number) => listeners.delete(id),
       },
@@ -108,7 +112,7 @@ async function connect(page: Page, core: Core) {
 export interface TurnRecord {
   actor: string;
   state: string;
-  changes: { op: string; path: string; from?: string }[];
+  changes: { op: string; path: string; from?: string; diff: string | null }[];
 }
 
 /** An empty vault folder. */
@@ -146,4 +150,23 @@ export const test = base.extend<{ vault: TestVault }>({
   },
 });
 
-export { expect } from "@playwright/test";
+export { expect };
+
+/** A row in the file list. */
+export const row = (page: Page, name: string) => page.getByRole("treeitem", { name, exact: true });
+
+export const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
+
+/** The editor of the active note. */
+export const editor = (page: Page) => page.getByRole("textbox", { name: "Note" });
+
+/** Opens a vault holding `files`, by path and content. */
+export async function open(page: Page, vault: TestVault, files: Record<string, string> = {}) {
+  for (const [name, content] of Object.entries(files)) {
+    await mkdir(vault.file(`${name}/..`), { recursive: true });
+    await writeFile(vault.file(name), content);
+  }
+  await page.goto("/");
+  await page.getByRole("button", { name: "Choose folder" }).click();
+  await expect(page.getByRole("tree")).toBeVisible();
+}

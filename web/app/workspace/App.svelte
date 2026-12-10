@@ -1,6 +1,6 @@
 <script lang="ts">
   import Explorer from "../features/explorer/Explorer.svelte";
-  import { title } from "./paths";
+  import Editor from "./Editor.svelte";
   import Tabs from "./Tabs.svelte";
   import Welcome from "./Welcome.svelte";
   import { Workspace } from "./workspace.svelte";
@@ -9,7 +9,6 @@
   $effect(() => workspace.start());
 
   let explorer = $state<Explorer>();
-  const active = $derived(workspace.tabs.find((tab) => tab.path === workspace.activePath));
 
   const isMac = navigator.platform.startsWith("Mac");
   const modifier = isMac ? "⌘" : "Ctrl+";
@@ -19,9 +18,12 @@
     const key = event.key.toLowerCase();
     if (event.ctrlKey && key === "tab") {
       workspace.cycleTabs(event.shiftKey ? -1 : 1);
+      workspace.focusEditor();
     } else if ((isMac ? event.metaKey : event.ctrlKey) && !event.altKey && !event.shiftKey) {
       if (key === "n") explorer?.newNote();
-      else if (key === "w" && active) workspace.closeTab(active.path);
+      else if (key === "w" && workspace.active) {
+        workspace.closeTab(workspace.active.path).then(() => workspace.focusEditor());
+      }
       else return;
     } else {
       return;
@@ -30,20 +32,18 @@
   }
 </script>
 
-<svelte:window onkeydown={shortcut} />
+<svelte:window onkeydown={shortcut} onblur={() => workspace.saveAll()} />
 
 {#if workspace.vault}
   <div class="workspace">
     <Explorer bind:this={explorer} {workspace} />
     <main>
       <Tabs {workspace} />
-      {#if active}
-        <div class="note" role="tabpanel" id="note" aria-label={title(active.path)} tabindex="-1">
-          <pre>{active.content}</pre>
-        </div>
+      {#each workspace.tabs as buffer (buffer)}
+        <Editor {workspace} {buffer} />
       {:else}
         <p class="empty">Open a note from the list, or press {modifier}N to create one.</p>
-      {/if}
+      {/each}
     </main>
   </div>
 {:else if workspace.ready}
@@ -73,21 +73,6 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-  }
-
-  .note {
-    flex: 1;
-    overflow: auto;
-    padding: 28px 32px;
-  }
-
-  pre {
-    max-width: 70ch;
-    margin: 0 auto;
-    font: 15px / 1.6 system-ui, sans-serif;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    user-select: text;
   }
 
   .empty {

@@ -79,7 +79,7 @@ pub fn build<R: Runtime>(
 pub fn run() -> tauri::Result<()> {
     let app = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "macos")]
-    let app = app.menu(menu::menu);
+    let app = app.menu(menu::menu).on_menu_event(menu::on_event);
     let system = System {
         trash: nomoji_vault::move_to_trash,
         pick_folder: |app| app.dialog().file().blocking_pick_folder()?.into_path().ok(),

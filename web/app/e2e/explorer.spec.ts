@@ -1,31 +1,17 @@
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import type { Page } from "@playwright/test";
-import { expect, type TestVault, test } from "./app";
-
-const row = (page: Page, name: string) => page.getByRole("treeitem", { name, exact: true });
-const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
-
-/** Opens a vault holding `files`, by path and content. */
-async function open(page: Page, vault: TestVault, files: Record<string, string> = {}) {
-  for (const [name, content] of Object.entries(files)) {
-    await mkdir(vault.file(`${name}/..`), { recursive: true });
-    await writeFile(vault.file(name), content);
-  }
-  await page.goto("/");
-  await page.getByRole("button", { name: "Choose folder" }).click();
-  await expect(page.getByRole("tree")).toBeVisible();
-}
+import { readFile, rm, stat, writeFile } from "node:fs/promises";
+import { expect, open, row, tab, test } from "./app";
 
 test("creates, renames and trashes a note, recording each as a turn", async ({ page, vault }) => {
   await open(page, vault);
   await page.getByRole("button", { name: "New note" }).click();
-  await expect(page.getByRole("textbox")).toBeFocused();
+  await expect(page.getByRole("textbox", { name: /New name/ })).toBeFocused();
   await page.keyboard.type("Plans");
   await page.keyboard.press("Enter");
-  await expect(row(page, "Plans")).toBeFocused();
+  await expect(page.getByRole("textbox", { name: "Note" })).toBeFocused();
   await expect(tab(page, "Plans")).toHaveAttribute("aria-selected", "true");
   expect(await readFile(vault.file("Plans.md"), "utf8")).toBe("");
 
+  await row(page, "Plans").focus();
   await page.keyboard.press("Delete");
   await expect(row(page, "Plans")).toBeHidden();
   await expect(tab(page, "Plans")).toBeHidden();
@@ -58,6 +44,8 @@ test("the tree works from the keyboard", async ({ page, vault }) => {
   await expect(row(page, "Beta")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("tabpanel")).toHaveText("b");
+  await expect(page.getByRole("textbox", { name: "Note" })).toBeFocused();
+  await row(page, "Beta").focus();
   await page.keyboard.press("End");
   await page.keyboard.press("Home");
   await expect(row(page, "Folder")).toBeFocused();
@@ -66,6 +54,8 @@ test("the tree works from the keyboard", async ({ page, vault }) => {
 test("moves with the keyboard, the menu and by dragging", async ({ page, vault }) => {
   await open(page, vault, { "Folder/x.md": "", "a.md": "a", "b.md": "b", "c.md": "c" });
   await row(page, "a").click();
+  await expect(tab(page, "a")).toBeVisible();
+  await row(page, "a").focus();
   await page.keyboard.press("ControlOrMeta+x");
   await row(page, "Folder").focus();
   await page.keyboard.press("ControlOrMeta+v");
@@ -90,7 +80,7 @@ test("a name that is taken is refused and the file is left alone", async ({ page
   await open(page, vault, { "a.md": "a", "b.md": "b" });
   await row(page, "a").focus();
   await page.keyboard.press("F2");
-  await expect(page.getByRole("textbox")).toBeFocused();
+  await expect(page.getByRole("textbox", { name: /New name/ })).toBeFocused();
   await page.keyboard.type("b");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("alert")).toContainText("b.md already exists");
@@ -101,7 +91,7 @@ test("a name that is taken is refused and the file is left alone", async ({ page
   await page.keyboard.press("Escape");
   await row(page, "a").focus();
   await page.keyboard.press("F2");
-  await expect(page.getByRole("textbox")).toBeFocused();
+  await expect(page.getByRole("textbox", { name: /New name/ })).toBeFocused();
   await page.keyboard.type("gone");
   await page.keyboard.press("Escape");
   await expect(row(page, "a")).toBeFocused();

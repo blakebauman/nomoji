@@ -44,7 +44,7 @@ for (const crate of metadata.packages) {
 const PACKAGES = {
   web: /./,
   "web/app": /./,
-  "web/editor": /^(@codemirror\/|@lezer\/|@nomoji\/ipc$)/,
+  "web/editor": /^(@codemirror\/|@lezer\/|@nomoji\/ipc$|vitest$)/,
   "web/ipc": /^@tauri-apps\/api$/,
   "web/plugin-api": /^$/,
   "web/plugins/word-count": /^@nomoji\/plugin-api$/,

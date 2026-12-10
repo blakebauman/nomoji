@@ -1,27 +1,23 @@
-import {
-  commands,
-  type EntryInfo,
-  events,
-  type IpcError,
-  type NoteContent,
-  type VaultInfo,
-} from "@nomoji/ipc";
-import { rebase, unusedPath, within } from "./paths";
+import { commands, type EntryInfo, events, type IpcError, type VaultInfo } from "@nomoji/ipc";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { tick } from "svelte";
+import { Buffer } from "./buffer.svelte";
+import { basename, rebase, unusedPath, within } from "./paths";
 
 type Result<T> = { status: "ok"; data: T } | { status: "error"; error: IpcError };
-
-export interface Tab extends NoteContent {
-  path: string;
-}
 
 /** The open vault and everything the window shows of it. */
 export class Workspace {
   ready = $state(false);
   vault = $state.raw<VaultInfo | null>(null);
   entries = $state.raw<EntryInfo[]>([]);
-  tabs = $state<Tab[]>([]);
+  tabs = $state<Buffer[]>([]);
   activePath = $state<string | null>(null);
   error = $state<string | null>(null);
+  active = $derived(this.tabs.find((tab) => tab.path === this.activePath));
+  /** Whether the user has been warned that closing loses changes. */
+  #closeAnyway = false;
+  #focusEditor = new Set<() => void>();
 
   /** Connects to the core. Returns a function that disconnects. */
   start(): () => void {
@@ -29,6 +25,12 @@ export class Workspace {
       events.vaultChanged.listen(({ payload }) => this.#changedOutside(payload.paths)),
       events.syncFailed.listen(({ payload }) => {
         this.error = `Couldn't check the vault for changes: ${payload.message}`;
+      }),
+      getCurrentWindow().onCloseRequested(async (event) => {
+        if ((await this.saveAll()) || this.#closeAnyway) return;
+        event.preventDefault();
+        this.#closeAnyway = true;
+        this.error = "Some changes couldn't be saved. Close again to discard them.";
       }),
     ];
     this.#begin();
@@ -61,17 +63,44 @@ export class Workspace {
     if (entries) this.entries = entries;
   }
 
+  /** Calls `listener` when the active note should take the keyboard. Returns a way to stop. */
+  onFocusEditor(listener: () => void): () => void {
+    this.#focusEditor.add(listener);
+    return () => this.#focusEditor.delete(listener);
+  }
+
+  async focusEditor() {
+    await tick();
+    for (const listener of this.#focusEditor) listener();
+  }
+
+  /** Saves every note. Returns whether nothing is left unsaved. */
+  async saveAll(): Promise<boolean> {
+    const saved = await Promise.all(this.tabs.map((tab) => tab.flush()));
+    return saved.every(Boolean);
+  }
+
   async openNote(path: string) {
     if (!this.tabs.some((tab) => tab.path === path)) {
       const note = await this.#run(commands.openNote(path));
       if (!note) return;
       // A second click may have opened it meanwhile.
-      if (!this.tabs.some((tab) => tab.path === path)) this.tabs.push({ path, ...note });
+      if (!this.tabs.some((tab) => tab.path === path)) {
+        const tab = new Buffer(commands, path, note);
+        tab.onGone = () => this.#removeTabs((other) => other === tab);
+        this.tabs.push(tab);
+      }
     }
     this.activePath = path;
   }
 
   async closeTab(path: string) {
+    const tab = this.tabs.find((tab) => tab.path === path);
+    if (tab && !(await tab.flush())) {
+      // It is showing why.
+      this.activePath = path;
+      return;
+    }
     this.#removeTabs((tab) => tab.path === path);
     await this.#run(commands.closeNote(path));
   }
@@ -101,25 +130,45 @@ export class Workspace {
 
   /** Returns whether it moved. */
   async move(from: string, to: string): Promise<boolean> {
-    if ((await this.#run(commands.moveEntry(from, to))) === undefined) return false;
-    for (const tab of this.tabs) tab.path = rebase(tab.path, from, to);
-    if (this.activePath !== null) this.activePath = rebase(this.activePath, from, to);
-    await this.refresh();
-    return true;
+    return this.#settled(from, async () => {
+      if ((await this.#run(commands.moveEntry(from, to))) === undefined) return false;
+      for (const tab of this.tabs) tab.path = rebase(tab.path, from, to);
+      if (this.activePath !== null) this.activePath = rebase(this.activePath, from, to);
+      await this.refresh();
+      return true;
+    });
   }
 
   async trash(path: string): Promise<boolean> {
-    if ((await this.#run(commands.trashEntry(path))) === undefined) return false;
-    this.#removeTabs((tab) => within(path, tab.path));
-    await this.refresh();
-    return true;
+    return this.#settled(path, async () => {
+      if ((await this.#run(commands.trashEntry(path))) === undefined) return false;
+      this.#removeTabs((tab) => within(path, tab.path));
+      await this.refresh();
+      return true;
+    });
+  }
+
+  /** Runs `action` with the notes at or under `path` saved and not being written. */
+  async #settled(path: string, action: () => Promise<boolean>): Promise<boolean> {
+    const tabs = this.tabs.filter((tab) => within(path, tab.path));
+    try {
+      for (const tab of tabs) {
+        if (await tab.hold()) continue;
+        this.activePath = tab.path;
+        this.error = `${basename(tab.path)} has changes that couldn't be saved.`;
+        return false;
+      }
+      return await action();
+    } finally {
+      for (const tab of tabs) tab.release();
+    }
   }
 
   #paths() {
     return this.entries.map((entry) => entry.path);
   }
 
-  #removeTabs(remove: (tab: Tab) => boolean) {
+  #removeTabs(remove: (tab: Buffer) => boolean) {
     const index = this.tabs.findIndex((tab) => tab.path === this.activePath);
     const before = this.tabs.slice(0, Math.max(0, index)).filter((tab) => !remove(tab)).length;
     this.tabs = this.tabs.filter((tab) => !remove(tab));
@@ -132,11 +181,7 @@ export class Workspace {
   async #changedOutside(paths: string[]) {
     const changed = new Set(paths);
     await this.refresh();
-    for (const tab of this.tabs.filter((tab) => changed.has(tab.path))) {
-      const result = await commands.openNote(tab.path);
-      if (result.status === "ok") Object.assign(tab, result.data);
-      else this.#removeTabs((other) => other.path === tab.path);
-    }
+    for (const tab of this.tabs.filter((tab) => changed.has(tab.path))) tab.diskChanged();
   }
 
   /** The result of a command, or `undefined` after reporting why it failed. */
@@ -145,6 +190,7 @@ export class Workspace {
       const result = await command;
       if (result.status === "ok") {
         this.error = null;
+        this.#closeAnyway = false;
         return result.data;
       }
       this.error = result.error.message;
