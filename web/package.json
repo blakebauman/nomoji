@@ -12,6 +12,7 @@
     "gen:ipc": "cargo run -q -p nomoji-desktop --example export-bindings",
     "check:ipc": "pnpm gen:ipc && git diff --exit-code -- ipc/src",
     "check:architecture": "node scripts/check-architecture.mjs",
+    "check:speed": "node scripts/check-speed.mjs",
     "lint": "biome ci . && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings",
     "typecheck": "pnpm -r typecheck",
     "test": "cargo test --workspace && pnpm -r test",

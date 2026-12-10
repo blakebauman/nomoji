@@ -46,3 +46,28 @@ jobs:
       - run: pnpm test
       - run: pnpm --filter @nomoji/ui exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: speed
+      # The last commit that passed, so that a slow one is not compared with itself.
+      - name: Check speed against the last good commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          good=$(gh run list --workflow ci.yml --branch main --status success --limit 1 --json headSha --jq '.[].headSha')
+          node web/scripts/check-speed.mjs $good
