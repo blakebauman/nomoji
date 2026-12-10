@@ -5,6 +5,8 @@ use nomoji_turn::{Budget, Gates, Glob, Refusal, Session, SessionError};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::provider;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentConfig {
@@ -13,6 +15,44 @@ pub struct AgentConfig {
     pub id: String,
     pub name: String,
     pub permissions: Permissions,
+    /// What NOMOJI runs it on. Without one, it is another program that connects over MCP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<Model>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Model {
+    pub provider: Provider,
+    /// What the provider calls it.
+    pub name: String,
+    /// What to tell it besides how to use the tools.
+    #[serde(default)]
+    pub instructions: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Provider {
+    Anthropic,
+    #[serde(rename = "openai")]
+    OpenAi,
+    /// Anything with OpenAI's chat completions, such as a model on this computer.
+    Compatible {
+        /// Such as `http://localhost:11434/v1`.
+        url: String,
+    },
+}
+
+impl Provider {
+    /// Where it is. A key is kept for each of these, and only ever sent there.
+    pub fn url(&self) -> &str {
+        match self {
+            Self::Anthropic => "https://api.anthropic.com/v1",
+            Self::OpenAi => "https://api.openai.com/v1",
+            Self::Compatible { url } => url.trim_end_matches('/'),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +145,10 @@ pub enum ConfigError {
     SameId(String),
     #[error("an agent needs a name")]
     NoName,
+    #[error("say which model the agent uses")]
+    NoModel,
+    #[error("not the address of a model: {0:?}")]
+    BadUrl(String),
     #[error(transparent)]
     BadScope(#[from] Refusal),
     #[error(transparent)]
@@ -140,6 +184,15 @@ fn check(agents: &[AgentConfig]) -> Result<(), ConfigError> {
             return Err(ConfigError::NoName);
         }
         agent.permissions.reads()?;
+        if let Some(model) = &agent.model {
+            if model.name.trim().is_empty() {
+                return Err(ConfigError::NoModel);
+            }
+            let url = model.provider.url();
+            if provider::host(url).is_none() {
+                return Err(ConfigError::BadUrl(url.to_owned()));
+            }
+        }
     }
     Ok(())
 }
@@ -157,6 +210,7 @@ mod tests {
             id: "researcher".into(),
             name: "Researcher".into(),
             permissions: Permissions { write: vec!["Notes/**".into()], ..Permissions::default() },
+            model: None,
         };
         save(&mut session, std::slice::from_ref(&agent)).unwrap();
         assert_eq!(load(&session).unwrap(), std::slice::from_ref(&agent));
@@ -166,8 +220,21 @@ mod tests {
             let agent = AgentConfig { id: id.into(), ..agent.clone() };
             assert!(save(&mut session, &[agent]).is_err(), "{id}");
         }
+        let on = |url: &str| AgentConfig {
+            model: Some(Model {
+                provider: Provider::Compatible { url: url.into() },
+                name: "small".into(),
+                instructions: String::new(),
+            }),
+            ..agent.clone()
+        };
+        save(&mut session, &[on("http://localhost:11434/v1/")]).unwrap();
+        for url in ["", "localhost", "file:///etc/passwd", "http://user@host/v1", "http://a/v1?b"] {
+            assert!(save(&mut session, &[on(url)]).is_err(), "{url}");
+        }
         let bad = Permissions { write: vec!["../**".into()], ..Permissions::default() };
-        assert!(save(&mut session, &[AgentConfig { permissions: bad, ..agent }]).is_err());
+        let bad = AgentConfig { permissions: bad, ..agent.clone() };
+        assert!(save(&mut session, &[bad]).is_err());
 
         // What is left out is as strict as it gets.
         session.save_agents(br#"[{"id":"a","name":"A","permissions":{}}]"#).unwrap();

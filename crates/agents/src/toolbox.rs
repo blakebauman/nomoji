@@ -585,6 +585,20 @@ impl Toolbox {
         theirs.map(|(ticket, _)| ticket).collect()
     }
 
+    /// The turn that an agent has.
+    pub(crate) fn turn_of(&self, agent: &str) -> Result<Option<String>, ToolError> {
+        let actor = Actor::Agent(agent.to_owned());
+        self.session(|session| {
+            session.tick()?;
+            let turn = session.active_turns().find(|record| record.actor == actor);
+            Ok(turn.map(|record| record.turn.clone()))
+        })
+    }
+
+    pub(crate) fn turn(&self, turn: &str) -> Result<TurnRecord, ToolError> {
+        self.session(|session| Ok(session.turn(turn)?))
+    }
+
     /// Counts a model's use by an agent's turn, if it has one.
     pub fn spend_tokens(&self, agent: &str, tokens: u64) -> Result<(), ToolError> {
         let caller = self.caller(agent)?;
@@ -756,6 +770,7 @@ mod tests {
                     approve,
                     ..Permissions::default()
                 },
+                model: None,
             };
             config::save(&mut session, &[agent("a", write), agent("b", "**")]).unwrap();
             let session = Arc::new(Mutex::new(session));

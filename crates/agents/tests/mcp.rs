@@ -63,6 +63,7 @@ impl Fixture {
                 approve,
                 ..Permissions::default()
             },
+            model: None,
         };
         let b = Approve { turns: true, ..Approve::default() };
         save(&mut session, &[agent("a", Approve::default()), agent("b", b)]).unwrap();
