@@ -29,24 +29,61 @@
   let search = $state<Search>();
   let list: HTMLElement;
 
-  export async function newNote() {
-    pane = "files";
+  async function show(next: Pane) {
+    workspace.sidebar = true;
+    pane = next;
     await tick();
-    await explorer?.newNote();
   }
 
-  export async function showSearch(query?: string) {
-    pane = "search";
+  async function showSearch(query?: string) {
+    await show("search");
     await search?.show(query);
   }
 
-  export function showReview() {
-    pane = "review";
+  /** Shows a pane and takes the keyboard there. */
+  async function goTo(next: Pane) {
+    await show(next);
+    if (next === "files") explorer?.focusTree();
+    else list.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
   }
 
-  export function showAgents() {
-    pane = "agents";
+  async function showAgents() {
+    await goTo("agents");
+    const [next] = workspace.agents.approvals;
+    if (next) workspace.showAgent(next.actor.id);
   }
+
+  async function onFile(action: (explorer: Explorer) => unknown) {
+    await show("files");
+    if (explorer) action(explorer);
+  }
+
+  $effect(() => {
+    const path = () => workspace.activePath;
+    const open = () => path() !== null;
+    return workspace.commands.register([
+      { id: "sidebar", name: "Show or hide the sidebar", shortcut: "Mod+Shift+L", run: () => (workspace.sidebar = !workspace.sidebar) },
+      { id: "sidebar.files", name: "Show files", run: () => goTo("files") },
+      { id: "sidebar.search", name: "Search all notes", shortcut: "Mod+Shift+F", run: () => showSearch() },
+      { id: "sidebar.tags", name: "Show tags", run: () => goTo("tags") },
+      { id: "sidebar.history", name: "Show the vault's history", run: () => goTo("history") },
+      { id: "sidebar.review", name: "Review agents' changes", shortcut: "Mod+Shift+E", run: () => goTo("review") },
+      { id: "sidebar.agents", name: "Show agents", shortcut: "Mod+Shift+A", run: showAgents },
+      { id: "agent.new", name: "New agent", run: () => workspace.showAgent(null) },
+      { id: "note.new", name: "New note", shortcut: "Mod+N", run: () => onFile((explorer) => explorer.newNote()) },
+      { id: "folder.new", name: "New folder", run: () => onFile((explorer) => explorer.newFolder()) },
+      { id: "note.rename", name: "Rename note", when: open, run: () => onFile((explorer) => explorer.startRenaming(path() ?? undefined)) },
+      { id: "note.trash", name: "Move note to the trash", when: open, run: () => {
+        const trashed = path();
+        if (trashed !== null) workspace.trash(trashed);
+      } },
+      ...workspace.agents.list.map(({ settings: { id, name } }) => ({
+        id: `agent:${id}`,
+        name: `Agent: ${name}`,
+        run: () => workspace.showAgent(id),
+      })),
+    ]);
+  });
 
   async function keydown(event: KeyboardEvent) {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
@@ -59,7 +96,7 @@
   }
 </script>
 
-<div class="sidebar">
+<div class="sidebar" hidden={!workspace.sidebar}>
   <div class="panes" role="tablist" aria-label="Sidebar" tabindex="-1" bind:this={list} onkeydown={keydown}>
     {#each PANES as { id, name, icon } (id)}
       {@const count = counts[id] ?? 0}
@@ -113,6 +150,10 @@
     min-height: 0;
     border-right: 1px solid var(--line);
     background: var(--panel);
+  }
+
+  .sidebar[hidden] {
+    display: none;
   }
 
   .panes {

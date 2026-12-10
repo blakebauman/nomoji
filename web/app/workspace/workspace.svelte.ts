@@ -5,6 +5,8 @@ import {
   type EntryInfo,
   events,
   type IpcError,
+  type LayoutInfo_Serialize as LayoutInfo,
+  type LayoutNode_Serialize as LayoutNode,
   type OpenProgress,
   type RevertInfo,
   type RevertResolution,
@@ -15,7 +17,10 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { tick } from "svelte";
 import { Agents } from "../features/agents/agents.svelte";
 import { search } from "../features/quick-switcher/search";
+import { Settings } from "../features/settings/settings.svelte";
 import { Buffer } from "./buffer.svelte";
+import { Commands } from "./commands.svelte";
+import { type Layout, makeSplit, panesIn, removePane, splitPane } from "./layout";
 import { basename, join, normalize, parent, rebase, title, unusedPath, within } from "./paths";
 
 type Result<T> = { status: "ok"; data: T } | { status: "error"; error: IpcError };
@@ -33,10 +38,27 @@ export interface LinkPrompt {
   answer: (update: boolean | null) => void;
 }
 
-/** What is shown in place of the active note. An agent without an id is a new one. */
-export type View = { turn: string } | { agent: string | null };
+/** What is shown in place of a note. An agent without an id is a new one. */
+export type View = { turn: string } | { agent: string | null } | { settings: true };
 
 export type DetailsPane = "backlinks" | "history";
+
+let nextPane = 1;
+
+/** A part of the window that shows notes. */
+export class Pane {
+  readonly id = nextPane++;
+  tabs = $state.raw<Buffer[]>([]);
+  active = $state.raw<Buffer | null>(null);
+  /** What is shown in place of the active note. */
+  view = $state.raw<View | null>(null);
+}
+
+/** How long to wait after a change before saving the layout. */
+const LAYOUT_PAUSE = 500;
+
+/** Sizes are saved as whole numbers, out of this. */
+const WHOLE = 10_000;
 
 /** The open vault and everything the window shows of it. */
 export class Workspace {
@@ -49,9 +71,15 @@ export class Workspace {
   /** Other vaults opened lately, newest first. */
   recentVaults = $state.raw<VaultInfo[]>([]);
   entries = $state.raw<EntryInfo[]>([]);
+  /** Every open note. One that is in several panes is here once. */
   tabs = $state<Buffer[]>([]);
-  #activePath = $state<string | null>(null);
-  viewing = $state.raw<View | null>(null);
+  layout = $state.raw<Layout<Pane>>({ pane: new Pane() });
+  /** The pane in use. */
+  pane = $state.raw<Pane>(firstOf(this.layout));
+  panes = $derived(panesIn(this.layout));
+  /** A tab that is being dragged. */
+  dragged = $state.raw<{ buffer: Buffer; pane: Pane } | null>(null);
+  sidebar = $state(true);
   /** Goes up whenever the history or what has been reviewed may have changed. */
   historyVersion = $state(0);
   /** Agents' turns to review, newest first. */
@@ -63,7 +91,24 @@ export class Workspace {
   /** Goes up whenever searches, backlinks and tags may have changed. */
   indexVersion = $state(0);
   readonly agents = new Agents();
-  active = $derived(this.tabs.find((tab) => tab.path === this.activePath));
+  readonly commands = new Commands();
+  readonly settings = new Settings((message) => {
+    this.error = message;
+  });
+  active = $derived(this.pane.active);
+  /** How the window is arranged, to be saved. */
+  arrangement = $derived.by<LayoutInfo>(() => {
+    return {
+      root: describeLayout(this.layout),
+      active: this.panes.indexOf(this.pane),
+      sidebar: this.sidebar,
+      details: this.details,
+    };
+  });
+  /** Whether the layout is the user's, not one that is still being restored. */
+  #arranged = false;
+  #savedLayout = "";
+  #layoutTimer: ReturnType<typeof setTimeout> | undefined;
   /** Whether the user has been warned that closing loses changes. */
   #closeAnyway = false;
   #focusEditor = new Set<(line?: number) => void>();
@@ -102,14 +147,27 @@ export class Workspace {
     };
   }
 
-  get activePath() {
-    return this.#activePath;
+  /** The note that the pane in use shows. */
+  get activePath(): string | null {
+    return this.pane.active?.path ?? null;
   }
 
-  /** Also shows the note, if something was in its place. */
+  /** Puts the note in the pane in use, where it takes the place of anything else. */
   set activePath(path: string | null) {
-    this.#activePath = path;
-    this.viewing = null;
+    const tab = this.tabs.find((tab) => tab.path === path);
+    if (tab && !this.pane.tabs.includes(tab)) this.pane.tabs = [...this.pane.tabs, tab];
+    this.pane.active = tab ?? null;
+    this.pane.view = null;
+  }
+
+  /** What is shown in place of a note, if anything. */
+  get viewing(): View | null {
+    return this.panes.find(({ view }) => view !== null)?.view ?? null;
+  }
+
+  #view(view: View) {
+    for (const pane of this.panes) pane.view = null;
+    this.pane.view = view;
   }
 
   async #begin() {
@@ -169,6 +227,7 @@ export class Workspace {
   /** Goes back to choosing a vault, unless something can't be saved. */
   async closeVault() {
     const { vault } = this;
+    await this.#saveLayout();
     // Let the editors go first, so that nothing can be typed after saving.
     this.vault = null;
     await tick();
@@ -189,8 +248,9 @@ export class Workspace {
 
   async #show(vault: VaultInfo) {
     this.#clear(vault);
-    await this.refresh();
+    await Promise.all([this.refresh(), this.settings.load(vault.path)]);
     await this.#restoreDrafts();
+    await this.#restoreLayout();
     this.#listUnreviewed();
     this.agents.refresh();
     await this.#listRecent();
@@ -206,8 +266,65 @@ export class Workspace {
       } else {
         const onDisk = note.status === "ok" ? note.data : null;
         this.#addTab(Buffer.restore(commands, path, content, onDisk));
-        this.activePath ??= path;
       }
+    }
+  }
+
+  async #restoreLayout() {
+    const saved = await this.#run(commands.layout());
+    const notes = new Set(this.entries.filter(({ folder }) => !folder).map(({ path }) => path));
+    const panes: Pane[] = [];
+    const restore = async (node: LayoutNode): Promise<Layout<Pane> | null> => {
+      if (node.kind === "split") {
+        const children = [];
+        for (const child of node.children) children.push(await restore(child));
+        return makeSplit(node.vertical, children, node.sizes);
+      }
+      const pane = new Pane();
+      panes.push(pane);
+      for (const path of new Set(node.tabs)) {
+        const tab = notes.has(path) || this.tabs.some((tab) => tab.path === path);
+        const buffer = tab ? await this.#load(path) : undefined;
+        if (buffer) pane.tabs = [...pane.tabs, buffer];
+      }
+      pane.active = pane.tabs.find(({ path }) => path === node.active) ?? pane.tabs[0] ?? null;
+      return pane.active ? { pane } : null;
+    };
+    if (saved) {
+      const layout = await restore(saved.root);
+      if (layout) {
+        this.layout = layout;
+        const last = panes[saved.active];
+        this.pane = last && panesIn(layout).includes(last) ? last : firstOf(layout);
+      }
+      this.sidebar = saved.sidebar;
+      const details = saved.details;
+      this.details = details === "backlinks" || details === "history" ? details : null;
+    }
+    // Drafts of notes that had no tab.
+    for (const tab of this.tabs) {
+      if (this.panes.some(({ tabs }) => tabs.includes(tab))) continue;
+      this.pane.tabs = [...this.pane.tabs, tab];
+      this.pane.active ??= tab;
+    }
+    this.#arranged = true;
+  }
+
+  /** Call when `arrangement` changes. */
+  saveLayoutSoon() {
+    clearTimeout(this.#layoutTimer);
+    this.#layoutTimer = setTimeout(() => this.#saveLayout(), LAYOUT_PAUSE);
+  }
+
+  async #saveLayout() {
+    clearTimeout(this.#layoutTimer);
+    const { vault, arrangement } = this;
+    const layout = JSON.stringify(arrangement);
+    if (!vault || !this.#arranged || layout === this.#savedLayout) return;
+    this.#savedLayout = layout;
+    const result = await commands.saveLayout(vault.path, arrangement);
+    if (result.status === "error" && result.error.kind !== "noVault") {
+      this.error = result.error.message;
     }
   }
 
@@ -217,8 +334,13 @@ export class Workspace {
   }
 
   #clear(vault: VaultInfo | null) {
+    clearTimeout(this.#layoutTimer);
+    this.#arranged = false;
+    this.#savedLayout = "";
     this.tabs = [];
-    this.activePath = null;
+    this.layout = { pane: new Pane() };
+    this.pane = firstOf(this.layout);
+    this.settings.clear();
     this.entries = [];
     this.unreviewed = [];
     this.agents.clear();
@@ -283,38 +405,109 @@ export class Workspace {
 
   /** Saves every note. Returns whether nothing is left unsaved. */
   async saveAll(): Promise<boolean> {
-    const saved = await Promise.all(this.tabs.map((tab) => tab.flush()));
+    const [saved] = await Promise.all([
+      Promise.all(this.tabs.map((tab) => tab.flush())),
+      this.#saveLayout(),
+    ]);
     return saved.every(Boolean);
   }
 
   async openNote(path: string) {
-    if (!this.tabs.some((tab) => tab.path === path)) {
-      const note = await this.#run(commands.openNote(path));
-      if (!note) return;
-      // A second click may have opened it meanwhile.
-      if (!this.tabs.some((tab) => tab.path === path)) {
-        this.#addTab(new Buffer(commands, path, note));
-      }
-    }
-    this.activePath = path;
+    if (await this.#load(path)) this.activePath = path;
   }
 
-  async closeTab(path: string) {
-    const tab = this.tabs.find((tab) => tab.path === path);
-    if (tab && !(await tab.flush())) {
+  /** The buffer of a note, which is opened if need be. */
+  async #load(path: string): Promise<Buffer | undefined> {
+    const find = () => this.tabs.find((tab) => tab.path === path);
+    const open = find();
+    if (open) return open;
+    const note = await this.#run(commands.openNote(path));
+    if (!note) return;
+    // A second click may have opened it meanwhile.
+    if (!find()) this.#addTab(new Buffer(commands, path, note));
+    return find();
+  }
+
+  async closeTab(path: string, pane = this.pane) {
+    const tab = pane.tabs.find((tab) => tab.path === path);
+    if (!tab) return;
+    const elsewhere = () => this.panes.some((p) => p !== pane && p.tabs.includes(tab));
+    if (!elsewhere() && !(await tab.flush())) {
       // It is showing why.
+      this.pane = pane;
       this.activePath = path;
       return;
     }
-    this.#removeTabs((tab) => tab.path === path);
-    await this.#run(commands.closeNote(path));
+    this.#take(pane, (other) => other === tab);
+    if (elsewhere()) return;
+    this.tabs = this.tabs.filter((other) => other !== tab);
+    await this.#run(commands.closeNote(tab.path));
   }
 
   /** Activates the tab `step` places along, wrapping around. */
   cycleTabs(step: number) {
-    const index = this.tabs.findIndex((tab) => tab.path === this.activePath);
-    const next = this.tabs[(index + step + this.tabs.length) % this.tabs.length];
+    const { tabs, active } = this.pane;
+    const index = active ? tabs.indexOf(active) : -1;
+    const next = tabs[(index + step + tabs.length) % tabs.length];
     if (next) this.activePath = next.path;
+  }
+
+  /** Puts another pane beside the one in use, or below it, with the same note. */
+  split(vertical: boolean) {
+    const pane = new Pane();
+    const { active } = this;
+    if (active) {
+      pane.tabs = [active];
+      pane.active = active;
+    }
+    this.layout = splitPane(this.layout, this.pane, pane, vertical);
+    this.pane = pane;
+    this.focusEditor();
+  }
+
+  async closePane(pane = this.pane) {
+    for (const tab of pane.tabs) await this.closeTab(tab.path, pane);
+    if (!pane.tabs.length) this.#removePane(pane);
+    this.focusEditor();
+  }
+
+  /** Goes to the pane `step` places along, wrapping around. */
+  cyclePanes(step: number) {
+    const { panes } = this;
+    const next = panes[(panes.indexOf(this.pane) + step + panes.length) % panes.length];
+    if (next) this.pane = next;
+    this.focusEditor();
+  }
+
+  moveTab(tab: Buffer, from: Pane, to: Pane) {
+    if (from === to) return;
+    if (!to.tabs.includes(tab)) to.tabs = [...to.tabs, tab];
+    this.#take(from, (other) => other === tab);
+    this.pane = to;
+    this.activePath = tab.path;
+    this.focusEditor();
+  }
+
+  /** Takes tabs out of a pane, and the pane away if it is left with nothing. */
+  #take(pane: Pane, remove: (tab: Buffer) => boolean) {
+    const index = pane.active ? pane.tabs.indexOf(pane.active) : -1;
+    const before = pane.tabs.slice(0, Math.max(0, index)).filter((tab) => !remove(tab)).length;
+    const had = pane.tabs.length;
+    pane.tabs = pane.tabs.filter((tab) => !remove(tab));
+    if (pane.active && remove(pane.active)) {
+      // The neighbor that takes its place, or the last tab.
+      pane.active = pane.tabs[before] ?? pane.tabs.at(-1) ?? null;
+    }
+    if (had && !pane.tabs.length && !pane.view) this.#removePane(pane);
+  }
+
+  /** The last pane stays. */
+  #removePane(pane: Pane) {
+    const index = this.panes.indexOf(pane);
+    const layout = removePane(this.layout, pane);
+    if (!layout || index < 0) return;
+    this.layout = layout;
+    if (this.pane === pane) this.pane = this.panes[Math.max(0, index - 1)] ?? firstOf(layout);
   }
 
   /** Creates and opens an empty note. Returns its path. */
@@ -349,7 +542,6 @@ export class Workspace {
       const skipped = await this.#run(commands.moveEntry(from, to, update));
       if (!skipped) return false;
       for (const tab of this.tabs) tab.path = rebase(tab.path, from, to);
-      if (this.activePath !== null) this.activePath = rebase(this.activePath, from, to);
       if (update) await Promise.all(this.tabs.map((tab) => tab.diskChanged()));
       await this.refresh();
       if (skipped.length) {
@@ -412,22 +604,27 @@ export class Workspace {
   }
 
   showTurn(id: string) {
-    this.viewing = { turn: id };
+    this.#view({ turn: id });
+  }
+
+  showSettings() {
+    this.#view({ settings: true });
   }
 
   /** The turn that is shown, if any. */
   get viewedTurn(): string | null {
-    return this.viewing && "turn" in this.viewing ? this.viewing.turn : null;
+    const { viewing } = this;
+    return viewing && "turn" in viewing ? viewing.turn : null;
   }
 
   /** Shows an agent, or with `null`, what it takes to add one. */
   showAgent(id: string | null) {
-    this.viewing = { agent: id };
+    this.#view({ agent: id });
   }
 
   /** Goes back to the active note. */
   hideView() {
-    this.viewing = null;
+    for (const pane of this.panes) pane.view = null;
     this.focusEditor();
   }
 
@@ -522,7 +719,6 @@ export class Workspace {
         const kept = resolutions.get(path)?.kind === "keep";
         if (moved === path || current === null || kept || skipped.includes(moved)) continue;
         for (const tab of tabs) if (tab.path === path) tab.path = moved;
-        if (this.#activePath === path) this.#activePath = moved;
       }
       await this.refresh();
       if (skipped.length) {
@@ -537,15 +733,8 @@ export class Workspace {
   }
 
   #removeTabs(remove: (tab: Buffer) => boolean) {
-    const index = this.tabs.findIndex((tab) => tab.path === this.activePath);
-    const before = this.tabs.slice(0, Math.max(0, index)).filter((tab) => !remove(tab)).length;
+    for (const pane of this.panes) this.#take(pane, remove);
     this.tabs = this.tabs.filter((tab) => !remove(tab));
-    if (!this.tabs.some((tab) => tab.path === this.activePath)) {
-      // The neighbor that takes its place, or the last tab.
-      const { viewing } = this;
-      this.activePath = (this.tabs[before] ?? this.tabs.at(-1))?.path ?? null;
-      this.viewing = viewing;
-    }
   }
 
   async #changedOutside(paths: string[]) {
@@ -568,4 +757,21 @@ export class Workspace {
       this.error = error instanceof Error ? error.message : String(error);
     }
   }
+}
+
+function firstOf(layout: Layout<Pane>): Pane {
+  return panesIn(layout)[0] ?? new Pane();
+}
+
+function describeLayout(layout: Layout<Pane>): LayoutNode {
+  if ("pane" in layout) {
+    const { tabs, active } = layout.pane;
+    return { kind: "pane", tabs: tabs.map(({ path }) => path), active: active?.path ?? null };
+  }
+  return {
+    kind: "split",
+    vertical: layout.vertical,
+    children: layout.children.map(describeLayout),
+    sizes: layout.sizes.map((size) => Math.round(size * WHOLE)),
+  };
 }

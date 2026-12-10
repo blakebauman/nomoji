@@ -14,6 +14,10 @@
   --added: light-dark(oklch(0.95 0.05 150), oklch(0.28 0.05 150));
   --removed: light-dark(oklch(0.95 0.035 20), oklch(0.28 0.055 20));
   --agent: light-dark(oklch(0.95 0.035 240), oklch(0.27 0.04 240));
+  --code-keyword: light-dark(oklch(0.48 0.16 320), oklch(0.78 0.12 320));
+  --code-string: light-dark(oklch(0.46 0.11 150), oklch(0.78 0.11 150));
+  --code-number: light-dark(oklch(0.48 0.13 50), oklch(0.8 0.1 70));
+  --code-name: light-dark(oklch(0.45 0.13 250), oklch(0.78 0.1 250));
   --mono: ui-monospace, "Cascadia Mono", Menlo, monospace;
   --radius: 5px;
   --layer-menu: 10;

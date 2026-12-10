@@ -1,105 +1,127 @@
 <script lang="ts">
-  import AgentView from "../features/agents/AgentView.svelte";
+  import MoveNote from "../features/explorer/MoveNote.svelte";
+  import Palette from "../features/palette/Palette.svelte";
   import QuickSwitcher from "../features/quick-switcher/QuickSwitcher.svelte";
   import Sidebar from "../features/sidebar/Sidebar.svelte";
-  import TurnView from "../features/turn-timeline/TurnView.svelte";
   import Details from "./Details.svelte";
-  import Editor from "./Editor.svelte";
   import LinkPrompt from "./LinkPrompt.svelte";
-  import Tabs from "./Tabs.svelte";
+  import Panes from "./Panes.svelte";
   import Welcome from "./Welcome.svelte";
   import { type DetailsPane, Workspace } from "./workspace.svelte";
 
   const workspace = new Workspace();
   $effect(() => workspace.start());
 
-  let sidebar = $state<Sidebar>();
   let switcher = $state<QuickSwitcher>();
+  let palette = $state<Palette>();
+  let mover = $state<MoveNote>();
+
+  const showing = $derived(
+    workspace.vault !== null && workspace.opening === null && workspace.largeFolder === null,
+  );
+  const open = () => workspace.active !== null;
+  const split = () => workspace.panes.length > 1;
 
   function toggle(pane: DetailsPane) {
     workspace.details = workspace.details === pane ? null : pane;
   }
 
-  function showAgents() {
-    sidebar?.showAgents();
-    const [next] = workspace.agents.approvals;
-    if (next) workspace.showAgent(next.actor.id);
+  function cycleTabs(step: number) {
+    workspace.cycleTabs(step);
+    workspace.focusEditor();
   }
 
-  const showing = $derived(
-    workspace.vault !== null && workspace.opening === null && workspace.largeFolder === null,
-  );
+  async function close() {
+    const { active } = workspace;
+    if (active) await workspace.closeTab(active.path);
+    else if (split()) await workspace.closePane();
+    await workspace.focusEditor();
+  }
 
-  const isMac = navigator.platform.startsWith("Mac");
-  const modifier = isMac ? "⌘" : "Ctrl+";
+  function moveToNextPane() {
+    const { panes, pane, active } = workspace;
+    const next = panes[(panes.indexOf(pane) + 1) % panes.length];
+    if (active && next) workspace.moveTab(active, pane, next);
+  }
+
+  $effect(() => {
+    if (!showing) return;
+    return workspace.commands.register([
+      { id: "palette", name: "Show all commands", shortcut: "Mod+Shift+P", run: () => palette?.show() },
+      { id: "note.go", name: "Go to note", shortcut: "Mod+P", run: () => switcher?.show() },
+      { id: "note.move", name: "Move note to a folder", when: open, run: () => mover?.show() },
+      { id: "tab.close", name: "Close tab", shortcut: "Mod+W", when: () => open() || split(), run: close },
+      { id: "tab.next", name: "Next tab", shortcut: "Ctrl+Tab", when: open, run: () => cycleTabs(1) },
+      { id: "tab.previous", name: "Previous tab", shortcut: "Ctrl+Shift+Tab", when: open, run: () => cycleTabs(-1) },
+      { id: "tab.move", name: "Move tab to the next pane", when: () => open() && split(), run: moveToNextPane },
+      { id: "pane.right", name: "Split right", shortcut: "Mod+\\", run: () => workspace.split(false) },
+      { id: "pane.down", name: "Split down", shortcut: "Mod+Shift+\\", run: () => workspace.split(true) },
+      { id: "pane.close", name: "Close pane", when: split, run: () => workspace.closePane() },
+      { id: "pane.next", name: "Next pane", shortcut: "Mod+Alt+ArrowRight", when: split, run: () => workspace.cyclePanes(1) },
+      { id: "pane.previous", name: "Previous pane", shortcut: "Mod+Alt+ArrowLeft", when: split, run: () => workspace.cyclePanes(-1) },
+      { id: "details.backlinks", name: "Show or hide backlinks", shortcut: "Mod+Shift+B", run: () => toggle("backlinks") },
+      { id: "details.history", name: "Show or hide the note's history", shortcut: "Mod+Shift+H", run: () => toggle("history") },
+      { id: "settings", name: "Settings", shortcut: "Mod+,", run: () => workspace.showSettings() },
+      { id: "theme.system", name: "Theme: as the computer is set", run: () => workspace.settings.change({ theme: "system" }) },
+      { id: "theme.light", name: "Theme: light", run: () => workspace.settings.change({ theme: "light" }) },
+      { id: "theme.dark", name: "Theme: dark", run: () => workspace.settings.change({ theme: "dark" }) },
+      { id: "vault.open", name: "Open another folder", run: () => workspace.pickVault() },
+      { id: "vault.close", name: "Close vault", run: () => workspace.closeVault() },
+      ...workspace.recentVaults.map(({ name, path }) => ({
+        id: `vault.open:${path}`,
+        name: `Open vault: ${name}`,
+        run: () => workspace.openVault(path, false),
+      })),
+    ]);
+  });
+
+  $effect(() => {
+    void workspace.arrangement;
+    workspace.saveLayoutSoon();
+  });
+
+  $effect(() => {
+    const { theme, textSize, lineWidth } = workspace.settings.values;
+    const { style } = document.documentElement;
+    style.colorScheme = theme === "system" ? "" : theme;
+    style.setProperty("--text-size", `${textSize}px`);
+    style.setProperty("--line-width", `${lineWidth}px`);
+  });
+
+  $effect(() => {
+    const { snippets, enabled } = workspace.settings;
+    const styles = snippets
+      .filter(({ name }) => enabled.includes(name))
+      .map(({ css }) => {
+        const style = document.createElement("style");
+        style.textContent = css;
+        document.head.append(style);
+        return style;
+      });
+    return () => {
+      for (const style of styles) style.remove();
+    };
+  });
 
   function shortcut(event: KeyboardEvent) {
-    if (!showing || switcher?.isOpen() || workspace.linkPrompt) return;
-    const key = event.key.toLowerCase();
-    if (event.ctrlKey && key === "tab") {
-      workspace.cycleTabs(event.shiftKey ? -1 : 1);
-      workspace.focusEditor();
-    } else if ((isMac ? event.metaKey : event.ctrlKey) && !event.altKey && event.shiftKey) {
-      if (key === "f") sidebar?.showSearch();
-      else if (key === "b") toggle("backlinks");
-      else if (key === "h") toggle("history");
-      else if (key === "e") sidebar?.showReview();
-      else if (key === "a") showAgents();
-      else return;
-    } else if ((isMac ? event.metaKey : event.ctrlKey) && !event.altKey) {
-      if (key === "n") sidebar?.newNote();
-      else if (key === "p") switcher?.show();
-      else if (key === "w" && workspace.active) {
-        workspace.closeTab(workspace.active.path).then(() => workspace.focusEditor());
-      }
-      else return;
-    } else {
-      return;
-    }
-    event.preventDefault();
+    if (!showing || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+    if (workspace.commands.press(event)) event.preventDefault();
   }
 </script>
 
 <svelte:window onkeydown={shortcut} onblur={() => workspace.saveAll()} />
 
 {#if showing}
-  <div class="workspace" class:details={workspace.details !== null}>
-    <Sidebar bind:this={sidebar} {workspace} />
-    <main>
-      <header>
-        <Tabs {workspace} />
-        <button
-          class="icon-button"
-          aria-label="About this note"
-          aria-pressed={workspace.details !== null}
-          title="Backlinks ({isMac ? "⇧⌘B" : "Ctrl+Shift+B"}) and history ({isMac ? "⇧⌘H" : "Ctrl+Shift+H"})"
-          onclick={() => (workspace.details = workspace.details === null ? "backlinks" : null)}
-        >
-          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-            <path d="M1.5 2.5h13v11h-13zM10 2.5v11" />
-          </svg>
-        </button>
-      </header>
-      {#each workspace.tabs as buffer (buffer)}
-        <Editor {workspace} {buffer} />
-      {/each}
-      {#if workspace.viewing}
-        {#key workspace.viewing}
-          {#if "turn" in workspace.viewing}
-            <TurnView {workspace} id={workspace.viewing.turn} />
-          {:else}
-            <AgentView {workspace} id={workspace.viewing.agent} />
-          {/if}
-        {/key}
-      {:else if !workspace.tabs.length}
-        <p class="empty">Open a note from the list, or press {modifier}P to find one or {modifier}N to create one.</p>
-      {/if}
-    </main>
+  <div class="workspace" class:sidebar={workspace.sidebar} class:details={workspace.details !== null}>
+    <Sidebar {workspace} />
+    <Panes {workspace} />
     {#if workspace.details}
       <Details {workspace} />
     {/if}
   </div>
   <QuickSwitcher bind:this={switcher} {workspace} />
+  <Palette bind:this={palette} {workspace} />
+  <MoveNote bind:this={mover} {workspace} />
 {:else if workspace.ready || workspace.opening}
   <Welcome {workspace} />
 {/if}
@@ -126,47 +148,21 @@
 <style>
   .workspace {
     display: grid;
-    grid-template-columns: clamp(180px, 24vw, 260px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     height: 100%;
   }
 
+  .workspace.sidebar {
+    grid-template-columns: clamp(180px, 24vw, 260px) minmax(0, 1fr);
+  }
+
   .workspace.details {
+    grid-template-columns: minmax(0, 1fr) clamp(180px, 24vw, 280px);
+  }
+
+  .workspace.sidebar.details {
     grid-template-columns: clamp(180px, 24vw, 260px) minmax(0, 1fr) clamp(180px, 24vw, 280px);
-  }
-
-  header {
-    display: flex;
-    flex: none;
-    align-items: center;
-    height: 38px;
-    padding-right: 6px;
-    border-bottom: 1px solid var(--line);
-    background: var(--panel);
-  }
-
-  header .icon-button {
-    flex: none;
-    margin-left: auto;
-  }
-
-  [aria-pressed="true"] {
-    background: var(--selected);
-    color: var(--ink);
-  }
-
-  main {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .empty {
-    margin: auto;
-    padding: 24px;
-    color: var(--muted);
-    text-align: center;
   }
 
   .announce {

@@ -5,10 +5,10 @@
   import { actorName } from "../features/turn-timeline/turn";
   import type { Buffer } from "./buffer.svelte";
   import { title } from "./paths";
-  import type { Workspace } from "./workspace.svelte";
+  import type { Pane, Workspace } from "./workspace.svelte";
 
-  const { workspace, buffer }: { workspace: Workspace; buffer: Buffer } = $props();
-  const active = $derived(workspace.active === buffer && workspace.viewing === null);
+  const { workspace, pane, buffer }: { workspace: Workspace; pane: Pane; buffer: Buffer } = $props();
+  const active = $derived(pane.active === buffer && pane.view === null);
   let highlighted = false;
   let parent: HTMLElement;
   let view = $state.raw<ReturnType<typeof createEditor>>();
@@ -39,34 +39,42 @@
   });
 
   $effect(() => {
+    const replace = (text: string) => editor.replace(text);
     const editor = untrack(() =>
       createEditor({
         parent,
         doc: buffer.text,
         label: "Note",
-        onChange: (text) => buffer.edit(text),
+        spellCheck: () => workspace.settings.values.spellCheck,
+        onChange: (text) => buffer.edit(text, replace),
         onFollow: (link) => workspace.followLink(buffer.path, link),
         suggest: (query) => workspace.suggestLinks(query),
       }),
     );
     view = editor;
-    buffer.onReplace = (text) => editor.replace(text);
+    const unsubscribe = buffer.onText(replace);
     const stop = workspace.onFocusEditor((line) => {
-      if (!active) return;
+      if (!active || workspace.pane !== pane) return;
       if (line === undefined) editor.focus();
       else editor.reveal(line);
     });
     return () => {
       stop();
+      unsubscribe();
       editor.destroy();
     };
+  });
+
+  $effect(() => {
+    void workspace.settings.values;
+    view?.refresh();
   });
 </script>
 
 <div
   class="panel"
   role="tabpanel"
-  id="note-{buffer.id}"
+  id="note-{pane.id}-{buffer.id}"
   aria-label={title(buffer.path)}
   hidden={!active}
 >

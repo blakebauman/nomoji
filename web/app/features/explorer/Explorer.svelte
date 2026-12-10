@@ -67,11 +67,15 @@
     startRenaming(path);
   }
 
-  async function newFolder() {
+  export async function newFolder() {
     startRenaming(await workspace.createFolder(targetFolder()));
   }
 
-  function startRenaming(path: string | undefined) {
+  export function focusTree() {
+    focus(tabStop);
+  }
+
+  export function startRenaming(path: string | undefined) {
     if (path === undefined) return;
     expandAbove(path);
     current = path;

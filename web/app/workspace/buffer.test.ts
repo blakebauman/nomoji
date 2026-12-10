@@ -57,14 +57,14 @@ beforeEach(() => {
   vi.resetAllMocks();
   disk = new FakeDisk();
   buffer = new Buffer(disk, "a.md", { content: "one", hash: "one" });
-  buffer.onReplace = replaced;
+  buffer.onText(replaced);
   buffer.onGone = gone;
 });
 
 test("saves once typing pauses", async () => {
-  buffer.edit("two");
+  buffer.edit("two", replaced);
   await vi.advanceTimersByTimeAsync(400);
-  buffer.edit("three");
+  buffer.edit("three", replaced);
   await vi.advanceTimersByTimeAsync(400);
   expect(disk.saves).toEqual([]);
   await vi.advanceTimersByTimeAsync(100);
@@ -74,7 +74,7 @@ test("saves once typing pauses", async () => {
 
 test("saves every few seconds while typing continues", async () => {
   for (let count = 0; count < 60; count++) {
-    buffer.edit(`text ${count}`);
+    buffer.edit(`text ${count}`, replaced);
     await vi.advanceTimersByTimeAsync(200);
   }
   expect(disk.saves.length).toBeGreaterThanOrEqual(2);
@@ -89,19 +89,19 @@ test("an outside change replaces a note with no edits", async () => {
 });
 
 test("an outside change never overwrites edits, and edits never overwrite it", async () => {
-  buffer.edit("mine");
+  buffer.edit("mine", replaced);
   disk.content = "theirs";
   expect(await buffer.flush()).toBe(false);
   expect(buffer.conflict).toMatchObject({ content: "theirs" });
   expect(buffer.text).toBe("mine");
-  buffer.edit("mine, continued");
+  buffer.edit("mine, continued", replaced);
   await vi.advanceTimersByTimeAsync(10_000);
   expect(disk.content).toBe("theirs");
   expect(replaced).not.toHaveBeenCalled();
 });
 
 test("the same change on both sides is not a conflict", async () => {
-  buffer.edit("same");
+  buffer.edit("same", replaced);
   disk.content = "same";
   await buffer.diskChanged();
   expect(buffer.conflict).toBeNull();
@@ -109,17 +109,17 @@ test("the same change on both sides is not a conflict", async () => {
 });
 
 test("keeping mine saves the latest text over theirs", async () => {
-  buffer.edit("mine");
+  buffer.edit("mine", replaced);
   disk.content = "theirs";
   await buffer.flush();
-  buffer.edit("mine, continued");
+  buffer.edit("mine, continued", replaced);
   await buffer.keepMine();
   expect(disk.content).toBe("mine, continued");
   expect(buffer.conflict).toBeNull();
 });
 
 test("using the disk's version records mine in a turn of its own first", async () => {
-  buffer.edit("mine");
+  buffer.edit("mine", replaced);
   disk.content = "theirs";
   await buffer.flush();
   await buffer.useDisk();
@@ -131,12 +131,12 @@ test("using the disk's version records mine in a turn of its own first", async (
 });
 
 test("what is typed after the first save of taking the disk's version is kept", async () => {
-  buffer.edit("mine");
+  buffer.edit("mine", replaced);
   disk.content = "theirs";
   await buffer.flush();
   const { closeNote } = disk;
   disk.closeNote = (path) => {
-    buffer.edit("mine, continued");
+    buffer.edit("mine, continued", replaced);
     return closeNote(path);
   };
   await buffer.useDisk();
@@ -146,7 +146,7 @@ test("what is typed after the first save of taking the disk's version is kept", 
 });
 
 test("a second outside change during a conflict is noticed before it is overwritten", async () => {
-  buffer.edit("mine");
+  buffer.edit("mine", replaced);
   disk.content = "theirs";
   await buffer.flush();
   disk.content = "theirs again";
@@ -156,7 +156,7 @@ test("a second outside change during a conflict is noticed before it is overwrit
 });
 
 test("a deleted note with edits can be kept or discarded", async () => {
-  buffer.edit("mine");
+  buffer.edit("mine", replaced);
   disk.content = null;
   await buffer.diskChanged();
   expect(buffer.conflict).toBe("deleted");
@@ -165,7 +165,7 @@ test("a deleted note with edits can be kept or discarded", async () => {
   expect(disk.content).toBe("mine");
   expect(buffer.conflict).toBeNull();
 
-  buffer.edit("more");
+  buffer.edit("more", replaced);
   disk.content = null;
   await buffer.diskChanged();
   await buffer.useDisk();
@@ -179,7 +179,7 @@ test("a deleted note without edits just goes", async () => {
 });
 
 test("a failed save keeps the text and can be retried", async () => {
-  buffer.edit("mine");
+  buffer.edit("mine", replaced);
   disk.failure = "disk full";
   expect(await buffer.flush()).toBe(false);
   expect(buffer.error).toBe("disk full");
@@ -190,9 +190,9 @@ test("a failed save keeps the text and can be retried", async () => {
 });
 
 test("nothing is saved while the note is moving", async () => {
-  buffer.edit("two");
+  buffer.edit("two", replaced);
   expect(await buffer.hold()).toBe(true);
-  buffer.edit("three");
+  buffer.edit("three", replaced);
   await vi.advanceTimersByTimeAsync(10_000);
   expect(disk.saves).toEqual(["two"]);
   buffer.release();
@@ -204,13 +204,13 @@ test.each([
   ["keepMine", "mine, continued"],
   ["useDisk", "theirs"],
 ] as const)("a conflict keeps a draft until %s settles it", async (settle, result) => {
-  buffer.edit("mine");
+  buffer.edit("mine", replaced);
   expect(buffer.safe).toBe(false);
   disk.content = "theirs";
   await buffer.diskChanged();
   expect(disk.draft).toBe("mine");
   expect(buffer.safe).toBe(true);
-  buffer.edit("mine, continued");
+  buffer.edit("mine, continued", replaced);
   expect(buffer.safe).toBe(false);
   await vi.advanceTimersByTimeAsync(1000);
   expect(disk.draft).toBe("mine, continued");
@@ -221,11 +221,11 @@ test.each([
 
 test("ordinary saves keep no draft, and a failed one does until it works", async () => {
   const saveDraft = vi.spyOn(disk, "saveDraft");
-  buffer.edit("two");
+  buffer.edit("two", replaced);
   await buffer.flush();
   expect(saveDraft).not.toHaveBeenCalled();
   disk.failure = "disk full";
-  buffer.edit("three");
+  buffer.edit("three", replaced);
   await buffer.flush();
   expect(disk.draft).toBe("three");
   disk.failure = null;
@@ -264,4 +264,15 @@ test("a draft that comes back goes once settled, with nothing else happening", a
   expect(buffer.safe).toBe(true);
   await buffer.keepMine();
   expect(disk.draft).toBeNull();
+});
+
+test("an edit reaches the note's other editors, but not the one it was made in", () => {
+  const other = vi.fn();
+  const stop = buffer.onText(other);
+  buffer.edit("two", replaced);
+  expect(other).toHaveBeenCalledExactlyOnceWith("two");
+  expect(replaced).not.toHaveBeenCalled();
+  stop();
+  buffer.edit("three", replaced);
+  expect(other).toHaveBeenCalledOnce();
 });

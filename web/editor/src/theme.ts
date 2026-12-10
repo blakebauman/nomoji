@@ -6,11 +6,11 @@ const mono = "ui-monospace, 'Cascadia Mono', Menlo, monospace";
 export const theme = EditorView.theme({
   "&": { height: "100%", color: "var(--ink)", backgroundColor: "var(--bg)" },
   "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { overflow: "auto", font: "15px / 1.6 system-ui, sans-serif" },
+  ".cm-scroller": { overflow: "auto", font: "var(--text-size, 15px) / 1.6 system-ui, sans-serif" },
   ".cm-content": {
     // Fill the pane, so that clicking anywhere below the text puts the cursor in it.
     flexBasis: "0",
-    maxWidth: "720px",
+    maxWidth: "var(--line-width, 720px)",
     minHeight: "100%",
     margin: "0 auto",
     padding: "28px 32px 40vh",

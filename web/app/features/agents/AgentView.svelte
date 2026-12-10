@@ -40,6 +40,17 @@
     busy = false;
   }
 
+  const stoppable = $derived(running || !!agent?.turn || approvals.length > 0);
+
+  $effect(() => {
+    if (!settings) return;
+    const { id, name } = settings;
+    return workspace.commands.register([
+      { id: "agent.stop", name: `Stop ${name}`, when: () => stoppable, run: () => workspace.stopAgent(id) },
+      { id: "agent.settings", name: `Change ${name}`, run: () => (editing = true) },
+    ]);
+  });
+
   async function saveKey(event: SubmitEvent) {
     event.preventDefault();
     if (!id || !(await workspace.saveKey(id, key))) return;
@@ -90,7 +101,7 @@
     </div>
     <div class="actions">
       {#if settings && !editing}
-        {#if running || agent?.turn || approvals.length}
+        {#if stoppable}
           <button class="button" onclick={() => id && workspace.stopAgent(id)}>Stop</button>
         {/if}
         <button class="button" onclick={() => (editing = true)}>Settings</button>

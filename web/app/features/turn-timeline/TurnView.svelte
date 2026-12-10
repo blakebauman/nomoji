@@ -126,6 +126,20 @@
     if (await workspace.runAgent(agent, intent)) workspace.showAgent(agent);
   }
 
+  $effect(() => {
+    const idle = () => !plan && !busy;
+    const ended = () => turn?.actor.kind === "agent" && turn.status !== "active";
+    const begin = () => {
+      reply = turn?.reply ?? "";
+      replying = true;
+    };
+    return workspace.commands.register([
+      { id: "turn.accept", name: "Accept this turn", when: () => idle() && !!turn?.awaitsReview, run: accept },
+      { id: "turn.revert", name: "Revert this turn", when: () => idle() && canRevert, run: startRevert },
+      { id: "turn.reply", name: "Reply to this turn", when: () => idle() && ended(), run: begin },
+    ]);
+  });
+
   /** Takes the keyboard back from a button that has gone. */
   async function refocus() {
     await tick();

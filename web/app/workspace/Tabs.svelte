@@ -1,15 +1,16 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { title } from "./paths";
-  import type { Workspace } from "./workspace.svelte";
+  import type { Pane, Workspace } from "./workspace.svelte";
 
-  const { workspace }: { workspace: Workspace } = $props();
+  const { workspace, pane }: { workspace: Workspace; pane: Pane } = $props();
   let list = $state<HTMLElement>();
 
   async function keydown(event: KeyboardEvent, path: string) {
+    workspace.pane = pane;
     if (event.key === "ArrowRight") workspace.cycleTabs(1);
     else if (event.key === "ArrowLeft") workspace.cycleTabs(-1);
-    else if (event.key === "Delete") await workspace.closeTab(path);
+    else if (event.key === "Delete") await workspace.closeTab(path, pane);
     else return;
     event.preventDefault();
     await tick();
@@ -19,23 +20,31 @@
   function middleClick(event: MouseEvent, path: string) {
     if (event.button !== 1) return;
     event.preventDefault();
-    workspace.closeTab(path);
+    workspace.closeTab(path, pane);
   }
 </script>
 
-{#if workspace.tabs.length}
+{#if pane.tabs.length}
   <div class="tabs" role="tablist" aria-label="Open notes" bind:this={list}>
-    {#each workspace.tabs as tab (tab)}
-      {@const selected = tab.path === workspace.activePath && workspace.viewing === null}
-      <div class="tab" class:selected role="presentation">
+    {#each pane.tabs as tab (tab)}
+      {@const selected = tab === pane.active && pane.view === null}
+      <div class="tab" class:selected role="presentation"
+        draggable="true"
+        ondragstart={(event) => {
+          workspace.dragged = { buffer: tab, pane };
+          event.dataTransfer?.setData("text/plain", tab.path);
+        }}
+        ondragend={() => (workspace.dragged = null)}
+      >
         <button
           class="name"
           role="tab"
           aria-selected={selected}
-          aria-controls="note-{tab.id}"
-          tabindex={tab.path === workspace.activePath ? 0 : -1}
+          aria-controls="note-{pane.id}-{tab.id}"
+          tabindex={tab === pane.active ? 0 : -1}
           title={tab.path}
           onclick={() => {
+            workspace.pane = pane;
             workspace.activePath = tab.path;
             workspace.focusEditor();
           }}
@@ -46,7 +55,7 @@
           class="icon-button"
           tabindex="-1"
           aria-label="Close {title(tab.path)}"
-          onclick={() => workspace.closeTab(tab.path)}
+          onclick={() => workspace.closeTab(tab.path, pane)}
         >
           <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">
             <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" />

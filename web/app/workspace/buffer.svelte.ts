@@ -27,12 +27,11 @@ export class Buffer {
   /** Why the last save failed. */
   error = $state<string | null>(null);
   text: string;
-  /** Called when the text changes other than by editing. */
-  onReplace: (text: string) => void = () => {};
   /** Called when another program deletes the note and nothing here would be lost. */
   onGone: () => void = () => {};
 
   #disk: Disk;
+  #editors = new Set<(text: string) => void>();
   #saved: string;
   #hash: string;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -70,8 +69,16 @@ export class Buffer {
     return this.text !== this.#saved;
   }
 
-  edit(text: string) {
+  /** Calls `editor` when the text changes other than by its own edits. Returns a way to stop. */
+  onText(editor: (text: string) => void): () => void {
+    this.#editors.add(editor);
+    return () => this.#editors.delete(editor);
+  }
+
+  /** `editor` is the one that was typed in, as given to `onText`. */
+  edit(text: string, editor?: (text: string) => void) {
     this.text = text;
+    for (const other of this.#editors) if (other !== editor) other(text);
     this.#saveSoon();
   }
 
@@ -236,7 +243,7 @@ export class Buffer {
     this.#hash = note.hash;
     this.conflict = null;
     this.error = null;
-    if (replace) this.onReplace(note.content);
+    if (replace) for (const editor of this.#editors) editor(note.content);
   }
 
   /** Runs `action` after any earlier one has finished. */
