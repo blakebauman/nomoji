@@ -50,7 +50,7 @@ jobs:
       - run: pnpm --filter @nomoji/ui exec playwright install --with-deps ${{ runner.os == 'macOS' && 'chromium webkit' || 'chromium' }}
       - run: pnpm test:e2e
       # Shows what the page did in each test that failed.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: test-results-${{ matrix.os }}

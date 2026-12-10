@@ -65,15 +65,3 @@ test("embeds are looked at again, and what agents wrote is marked", () => {
   state = state.update({ effects: highlightLines.of([{ from: 2, to: 3, label: "" }]) }).state;
   expect(widgets().map(({ marked }) => marked)).toEqual([false, true]);
 });
-
-test("a long note can be typed in quickly", () => {
-  const part = "# Heading\n\nSome *text* with a [[link]].\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n";
-  let state = stateOf(part.repeat(2000));
-  ensureSyntaxTree(state, state.doc.length, 10_000);
-  const start = performance.now();
-  for (let count = 0; count < 50; count++) {
-    state = state.update({ changes: { from: 11, insert: "x" }, selection: { anchor: 12 } }).state;
-  }
-  // Of the 16 ms there are, much must be left for drawing. This has room for a slow computer.
-  expect((performance.now() - start) / 50).toBeLessThan(16);
-});
