@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::io;
 use std::path::Path;
@@ -54,6 +54,8 @@ pub struct Session {
     leases: HashMap<String, Actor>,
     editing: Option<HumanTurn>,
     base: Base,
+    /// Outside changes not yet returned by `sync`.
+    unreported: BTreeSet<VaultPath>,
     trash: Trash,
     _lock: File,
 }
@@ -99,11 +101,14 @@ impl Session {
             leases: HashMap::new(),
             editing: None,
             base,
+            unreported: BTreeSet::new(),
             trash,
             _lock: lock,
         };
         session.recover()?;
-        session.sync()?;
+        session.record_outside()?;
+        // Whoever opened the vault has yet to read it.
+        session.unreported.clear();
         // Keep the file times it learned, so the next open need not read every file.
         session.base.save(&session.vault)?;
         Ok(session)
@@ -118,7 +123,7 @@ impl Session {
         let bytes = self.vault.read(path)?;
         let hash = ContentHash::of(&bytes);
         if !self.base.matches(path, hash) {
-            self.sync()?;
+            self.record_outside()?;
         }
         let content = String::from_utf8(bytes).map_err(|_| SessionError::NotText(path.clone()))?;
         self.acquire_lease(path, &self.human.clone())?;
@@ -162,7 +167,7 @@ impl Session {
         }
         // The caller has seen an outside edit that is not recorded yet.
         if !self.base.matches(path, expected) {
-            self.sync()?;
+            self.record_outside()?;
         }
 
         let now = (self.clock)();
@@ -211,7 +216,7 @@ impl Session {
 
     /// Creates a note, as a turn of its own.
     pub fn create_note(&mut self, path: &VaultPath, content: &str) -> Result<(), SessionError> {
-        self.sync()?;
+        self.record_outside()?;
         let bytes = content.as_bytes();
         self.single_turn(vec![Change::created(path, bytes)], |vault, base| {
             vault.create(path, bytes)?;
@@ -227,7 +232,7 @@ impl Session {
 
     /// Moves a note or a folder, as a turn of its own. The human's leases move with it.
     pub fn move_entry(&mut self, from: &VaultPath, to: &VaultPath) -> Result<(), SessionError> {
-        self.sync()?;
+        self.record_outside()?;
         let mut moves = Vec::new();
         for source in self.writable_files(from)? {
             // Both halves are valid paths, so the result is too.
@@ -256,7 +261,7 @@ impl Session {
 
     /// Moves a note or a folder to the trash, as a turn of its own.
     pub fn trash_entry(&mut self, path: &VaultPath) -> Result<(), SessionError> {
-        self.sync()?;
+        self.record_outside()?;
         // End the turn first, so that the deletion starts from its result.
         self.end_turn()?;
         let files = self.writable_files(path)?;
@@ -434,13 +439,19 @@ impl Session {
         Ok(true)
     }
 
-    /// Records changes other programs have made. Returns the paths that changed.
+    /// Records changes other programs have made. Returns the paths that changed since the last
+    /// call, including any that another method noticed first.
     pub fn sync(&mut self) -> Result<Vec<VaultPath>, SessionError> {
+        self.record_outside()?;
+        Ok(std::mem::take(&mut self.unreported).into_iter().collect())
+    }
+
+    fn record_outside(&mut self) -> Result<(), SessionError> {
         let changes = self.base.detect(&self.vault)?;
         if changes.is_empty() {
-            return Ok(Vec::new());
+            return Ok(());
         }
-        let touched: HashSet<VaultPath> = changes
+        let touched: BTreeSet<VaultPath> = changes
             .iter()
             .flat_map(|change| change.from.iter().chain([&change.path]))
             .filter_map(|path| VaultPath::new(path).ok())
@@ -458,9 +469,8 @@ impl Session {
         self.store(&record)?;
         self.base.accept(&self.vault, &changes);
         self.base.save(&self.vault)?;
-        let mut touched: Vec<_> = touched.into_iter().collect();
-        touched.sort();
-        Ok(touched)
+        self.unreported.extend(touched);
+        Ok(())
     }
 }
 
@@ -818,6 +828,15 @@ mod tests {
     }
 
     #[test]
+    fn outside_changes_noticed_by_another_method_are_still_reported() {
+        let mut f = Fixture::new();
+        f.write("a.md", "one");
+        f.session.create_note(&path("b.md"), "").unwrap();
+        assert_eq!(f.session.sync().unwrap(), [path("a.md")]);
+        assert_eq!(f.session.sync().unwrap(), []);
+    }
+
+    #[test]
     fn an_outside_edit_during_a_turn_keeps_both_sides() {
         let mut f = Fixture::new();
         f.write("a.md", "one\n");
@@ -928,6 +947,7 @@ mod tests {
         f.write("f/a.md", "one\n");
         f.write("f/b.md", "b\n");
         f.edit("f/a.md", "two\n");
+        f.session.sync().unwrap();
         f.session.trash_entry(&path("f")).unwrap();
         assert!(!f.dir.path().join("f").exists());
         assert_eq!(f.session.sync().unwrap(), []);
