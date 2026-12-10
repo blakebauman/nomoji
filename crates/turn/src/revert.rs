@@ -938,6 +938,7 @@ mod tests {
             };
             let before = lines(&f);
             let mut reverted = BTreeSet::new();
+            let mut declined = BTreeSet::new();
             for (index, keep) in chosen {
                 let turn = index.get(&ids);
                 if !reverted.insert(turn) {
@@ -947,7 +948,12 @@ mod tests {
                 let seen: Vec<_> = plan.files.iter().map(|f| (f.path.clone(), f.current)).collect();
                 let mut choices = BTreeMap::new();
                 for file in plan.files {
-                    if let RevertStep::Conflict { chunks, .. } = file.step {
+                    if let RevertStep::Conflict { chunks, earlier, .. } = file.step {
+                        if chunks.is_empty() {
+                            // The user declines to have this back. It stays in the history.
+                            let text = String::from_utf8(earlier.unwrap_or_default()).unwrap();
+                            declined.extend(text.lines().map(str::to_owned));
+                        }
                         let mine = |chunk: &Chunk| match chunk {
                             Chunk::Merged(text) => text.clone(),
                             Chunk::Conflict { ours, .. } => ours.clone(),
@@ -961,7 +967,7 @@ mod tests {
                 f.session.revert(turn, &seen, &choices).unwrap();
             }
             let after = lines(&f);
-            for line in &before {
+            for line in before.difference(&declined) {
                 let number: usize = line.split(' ').nth(1).unwrap().parse().unwrap();
                 let owner = &owners[&number];
                 prop_assert!(reverted.contains(owner) || after.contains(line), "lost {}", line);

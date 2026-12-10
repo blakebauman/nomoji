@@ -1,8 +1,10 @@
 //! What happened in the vault, and the earlier versions of its files.
 
 use std::collections::BTreeMap;
+use std::panic::resume_unwind;
+use std::thread;
 
-use nomoji_vault::{ContentHash, VaultPath};
+use nomoji_vault::{ContentHash, Vault, VaultError, VaultPath};
 
 use crate::record::EXTENSION;
 use crate::{Change, Op, Session, SessionError, TurnRecord};
@@ -10,29 +12,64 @@ use crate::{Change, Op, Session, SessionError, TurnRecord};
 /// Larger files are not kept, so changes to them cannot be reverted.
 const MAX_KEPT: usize = 4 * 1024 * 1024;
 
-impl Session {
-    /// Every turn by id, which is oldest first. They have no diffs: [`Self::turn`] does.
-    pub fn turns(&mut self) -> Result<&BTreeMap<String, TurnRecord>, SessionError> {
-        let turns = match self.history.take() {
-            Some(turns) => turns,
-            None => self.read_turns()?,
-        };
-        Ok(self.history.insert(turns))
-    }
+/// How many threads read the history. They mostly wait for the disk.
+const READERS: usize = 8;
 
-    fn read_turns(&self) -> Result<BTreeMap<String, TurnRecord>, SessionError> {
-        let mut turns = BTreeMap::new();
-        for name in self.vault.list_state("turns")? {
-            if !name.ends_with(EXTENSION) {
-                continue;
+/// Every turn by id, without diffs.
+pub struct History(BTreeMap<String, TurnRecord>);
+
+impl History {
+    /// Reads the history of a vault. This can take seconds, so [`Session::set_history`] lets it
+    /// happen while the vault is in use.
+    pub fn read(vault: &Vault) -> Result<Self, SessionError> {
+        let mut names = vault.list_state("turns")?;
+        names.retain(|name| name.ends_with(EXTENSION));
+        let read = &|names: &[String]| -> Result<Vec<TurnRecord>, VaultError> {
+            let mut records = Vec::new();
+            for name in names {
+                let Some(json) = vault.read_state(name)? else { continue };
+                // One that is damaged, or from a newer version, must not hide the rest.
+                records.extend(TurnRecord::parse(&json).ok().map(without_diffs));
             }
-            let Some(json) = self.vault.read_state(&name)? else { continue };
-            // One that is damaged, or from a newer version, must not hide the rest.
-            if let Ok(record) = TurnRecord::parse(&json) {
-                turns.insert(record.turn.clone(), without_diffs(record));
+            Ok(records)
+        };
+        let mut turns = BTreeMap::new();
+        thread::scope(|scope| {
+            let part = names.len().div_ceil(READERS).max(1);
+            let readers: Vec<_> =
+                names.chunks(part).map(|names| scope.spawn(move || read(names))).collect();
+            for reader in readers {
+                let records = match reader.join() {
+                    Ok(records) => records?,
+                    Err(panic) => resume_unwind(panic),
+                };
+                turns.extend(records.into_iter().map(|record| (record.turn.clone(), record)));
+            }
+            Ok(Self(turns))
+        })
+    }
+}
+
+impl Session {
+    /// Provides the history, so that nothing needs to wait while it is read.
+    pub fn set_history(&mut self, History(mut turns): History) {
+        // What happened since it was read, or while it was.
+        for (turn, record) in std::mem::take(&mut self.recent) {
+            match record {
+                Some(record) => drop(turns.insert(turn, record)),
+                None => drop(turns.remove(&turn)),
             }
         }
-        Ok(turns)
+        self.history = Some(turns);
+    }
+
+    /// Every turn by id, which is oldest first. They have no diffs: [`Self::turn`] does.
+    pub fn turns(&mut self) -> Result<&BTreeMap<String, TurnRecord>, SessionError> {
+        if self.history.is_none() {
+            let history = History::read(&self.vault)?;
+            self.set_history(history);
+        }
+        Ok(self.history.get_or_insert_default())
     }
 
     /// A turn, with its diffs.
@@ -77,10 +114,8 @@ impl Session {
         let mut name = change.path.clone();
         // The turn that deleted it, if it is gone.
         let mut deleted_by: Option<&str> = None;
-        let turns = match self.history.take() {
-            Some(turns) => turns,
-            None => self.read_turns()?,
-        };
+        self.turns()?;
+        let turns = self.history.take().unwrap_or_default();
         for later in turns.values().filter(|later| later.turn.as_str() > turn) {
             if deleted_by.is_some() {
                 // Reverting that turn creates the same file again.
@@ -117,15 +152,18 @@ impl Session {
 
     pub(crate) fn remember(&mut self, record: &TurnRecord) {
         self.history_version += 1;
-        if let Some(turns) = &mut self.history {
-            turns.insert(record.turn.clone(), without_diffs(record.clone()));
+        let (turn, record) = (record.turn.clone(), without_diffs(record.clone()));
+        match &mut self.history {
+            Some(turns) => drop(turns.insert(turn, record)),
+            None => drop(self.recent.insert(turn, Some(record))),
         }
     }
 
     pub(crate) fn forget(&mut self, turn: &str) {
         self.history_version += 1;
-        if let Some(turns) = &mut self.history {
-            turns.remove(turn);
+        match &mut self.history {
+            Some(turns) => drop(turns.remove(turn)),
+            None => drop(self.recent.insert(turn.to_owned(), None)),
         }
     }
 
@@ -168,4 +206,26 @@ fn kept_name(sha256: &str) -> String {
 fn without_diffs(mut record: TurnRecord) -> TurnRecord {
     record.changes.iter_mut().for_each(|change| change.diff = None);
     record
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turns_taken_while_the_history_is_read_are_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = Session::open(dir.path()).unwrap();
+        let [a, b, c] = ["a.md", "b.md", "c.md"].map(|name| VaultPath::new(name).unwrap());
+        session.create_note(&a, "").unwrap();
+        let history = History::read(session.vault()).unwrap();
+        session.create_note(&b, "").unwrap();
+        let note = session.open_note(&a).unwrap();
+        session.save_note(&a, "x", note.hash).unwrap();
+        session.set_history(history);
+        session.create_note(&c, "").unwrap();
+        let on_disk = History::read(session.vault()).unwrap().0;
+        assert_eq!(on_disk.len(), 4);
+        assert_eq!(*session.turns().unwrap(), on_disk);
+    }
 }

@@ -86,6 +86,8 @@ pub struct Session {
     pub(crate) trash: Trash,
     /// Every turn, without diffs, once something has asked for them.
     pub(crate) history: Option<BTreeMap<String, TurnRecord>>,
+    /// Turns stored, or removed, while there is no `history`.
+    pub(crate) recent: BTreeMap<String, Option<TurnRecord>>,
     pub(crate) reviews: Option<Reviews>,
     /// Goes up whenever the history or the reviews change.
     pub(crate) history_version: u64,
@@ -183,6 +185,7 @@ impl Session {
             changed: BTreeSet::new(),
             trash,
             history: None,
+            recent: BTreeMap::new(),
             reviews: None,
             history_version: 0,
             governor: Governor::default(),

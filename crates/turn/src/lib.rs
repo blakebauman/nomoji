@@ -17,6 +17,7 @@ mod state;
 
 pub use actor::{Actor, ParseActorError};
 pub use governor::{AgentWrite, Budget, Grant, Limit, Refusal, TurnRequest};
+pub use history::History;
 pub use memo::{Memo, Next};
 pub use merge::Chunk;
 pub use record::{Change, FORMAT, FileVersion, Op, RecordError, TurnRecord};
