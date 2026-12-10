@@ -60,16 +60,14 @@ export default {
     document.addEventListener("securitypolicyviolation", ({ effectiveDirective, blockedURI }) => {
       blocked.push(`${effectiveDirective} ${blockedURI}`);
     });
-    let fetchBlocked = false;
-    try {
-      await fetch("http://127.0.0.1:9/");
-    } catch {
-      fetchBlocked = blocked.some((what) => what.startsWith("connect-src"));
-    }
+    // It fails in any case, as nothing is there. What matters is whether the policy stopped it.
+    await fetch("http://127.0.0.1:9/").catch(() => {});
     const popupBlocked = !window.open("http://127.0.0.1:9/popup");
     location.href = "http://127.0.0.1:9/away";
     await pause(1000);
     const at = location.href;
+    // Windows says so only a while after the request fails.
+    const fetchBlocked = blocked.some((what) => what.startsWith("connect-src"));
     const result = { imported, fetchBlocked, popupBlocked, stayed: true, at, blocked };
     // Starting must not wait for the app, which may be waiting for this.
     tryGraph().then((graph) =>
