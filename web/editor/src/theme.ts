@@ -32,6 +32,7 @@ export const theme = EditorView.theme({
     textUnderlineOffset: "2px",
     cursor: "pointer",
   },
+  ".cm-agent": { backgroundColor: "var(--agent)" },
   ".cm-tag": { color: "var(--accent)" },
   ".cm-tooltip": {
     border: "1px solid var(--line)",

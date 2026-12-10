@@ -118,12 +118,29 @@ export interface TurnRecord {
   changes: { op: string; path: string; from?: string; diff: string | null }[];
 }
 
+/** What an agent does in a turn. Each write is of a whole note. */
+export interface AgentScript {
+  intent: string;
+  memo: string;
+  writes: ({ create: string; content: string } | { edit: string; content: string })[];
+}
+
 /** An empty vault folder. */
 export class TestVault {
   constructor(readonly path: string) {}
 
   file(name: string) {
     return join(this.path, name);
+  }
+
+  /** Takes a turn as an agent called "researcher". The vault must not be open. */
+  async agentTurn(script: AgentScript) {
+    const agent = spawn("cargo", ["run", "-q", "-p", "nomoji-turn", "--example", "agent-turn"], {
+      stdio: ["pipe", "inherit", "inherit"],
+    });
+    agent.stdin.end(JSON.stringify({ vault: this.path, ...script }));
+    const code = await new Promise((resolve) => agent.once("exit", resolve));
+    expect(code).toBe(0);
   }
 
   /** Every change record, oldest first. */

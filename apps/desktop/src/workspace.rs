@@ -1,13 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use nomoji_bindings::{IpcError, IpcErrorKind};
 use nomoji_index::{Index, IndexError};
-use nomoji_turn::{Edit, Progress, Session, SessionError, Trash};
+use nomoji_turn::{Edit, History, Progress, Session, SessionError, Trash};
 use nomoji_vault::{Vault, VaultError, VaultPath, WatchEvent, Watcher};
 
 use crate::indexer::Indexer;
@@ -35,6 +35,7 @@ pub struct Workspace {
 struct Open {
     session: Session,
     indexer: Arc<Indexer>,
+    history: Arc<Latch>,
     _watcher: Watcher,
 }
 
@@ -54,6 +55,26 @@ impl Open {
 impl Drop for Open {
     fn drop(&mut self) {
         self.indexer.close();
+        self.history.open();
+    }
+}
+
+/// Something to wait for.
+#[derive(Default)]
+struct Latch {
+    ready: Mutex<bool>,
+    changed: Condvar,
+}
+
+impl Latch {
+    fn open(&self) {
+        *lock(&self.ready) = true;
+        self.changed.notify_all();
+    }
+
+    fn wait(&self) {
+        let ready = lock(&self.ready);
+        drop(self.changed.wait_while(ready, |ready| !*ready));
     }
 }
 
@@ -112,7 +133,12 @@ impl Workspace {
             Ok(()) => (events.indexed)(),
             Err(message) => (events.failed)(SyncFailed { message }),
         });
-        *lock(&self.open) = Some(Open { session, indexer, _watcher: watcher });
+        let vault = session.vault().clone();
+        let history = Arc::new(Latch::default());
+        let ready = history.clone();
+        *lock(&self.open) = Some(Open { session, indexer, history, _watcher: watcher });
+        let target = Arc::downgrade(&self.open);
+        thread::spawn(move || read_history(&vault, &ready, &target));
         let (target, events) = (Arc::downgrade(&self.open), self.events.clone());
         thread::spawn(move || follow(&receive, &target, &events));
         Ok(())
@@ -163,6 +189,16 @@ impl Workspace {
         let mut open = lock(&self.open);
         let open = open.as_mut().ok_or_else(IpcError::no_vault)?;
         open.with(&self.events, action).map_err(Into::into)
+    }
+
+    /// As `with`, for an action that needs the history. Other commands can run while it is read.
+    pub fn with_history<T, E: Into<IpcError>>(
+        &self,
+        action: impl FnOnce(&mut Session) -> Result<T, E>,
+    ) -> Result<T, IpcError> {
+        let history = lock(&self.open).as_ref().map(|open| open.history.clone());
+        history.ok_or_else(IpcError::no_vault)?.wait();
+        self.with(action)
     }
 
     /// Asks the index something. Other commands can run meanwhile.
@@ -234,6 +270,19 @@ impl Drop for Opening<'_> {
 
 fn count(files: usize) -> u32 {
     files.try_into().unwrap_or(u32::MAX)
+}
+
+fn read_history(vault: &Vault, ready: &Arc<Latch>, target: &Weak<Mutex<Option<Open>>>) {
+    // If this fails, whatever needs the history tries again, and can say so.
+    if let Ok(history) = History::read(vault)
+        && let Some(target) = target.upgrade()
+        && let Some(open) = lock(&target).as_mut()
+        // Another vault may be open by now.
+        && Arc::ptr_eq(&open.history, ready)
+    {
+        open.session.set_history(history);
+    }
+    ready.open();
 }
 
 /// Keeps a vault in step with the disk until it is closed.

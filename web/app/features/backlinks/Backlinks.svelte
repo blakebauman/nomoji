@@ -25,45 +25,34 @@
   const backlinks = $derived(found?.path === workspace.activePath ? found?.backlinks : undefined);
 </script>
 
-<aside aria-label="Backlinks">
   {#if error}
-    <p role="status">Couldn't find backlinks: {error}</p>
-  {:else if workspace.activePath === null}
-    <p>Open a note to see what links to it.</p>
-  {:else if backlinks}
-    {@const { linked, linkedNotes, unlinked } = backlinks}
-    <details open>
-      <summary>Linked mentions <span>{linkedNotes}</span></summary>
-      {#if linkedNotes > linked.length}
-        <p>Showing the first {linked.length}.</p>
-      {/if}
-      {#if linked.length}
-        <Mentions {workspace} notes={linked} />
-      {:else}
-        <p>No notes link here yet.</p>
-      {/if}
-    </details>
-    <details open>
-      <summary>Unlinked mentions <span>{unlinked.length}</span></summary>
-      {#if unlinked.length}
-        <Mentions {workspace} notes={unlinked} />
-      {:else}
-        <p>No other notes use this note's name.</p>
-      {/if}
-    </details>
-  {/if}
-</aside>
+  <p role="status">Couldn't find backlinks: {error}</p>
+{:else if workspace.activePath === null}
+  <p>Open a note to see what links to it.</p>
+{:else if backlinks}
+  {@const { linked, linkedNotes, unlinked } = backlinks}
+  <details open>
+    <summary>Linked mentions <span>{linkedNotes}</span></summary>
+    {#if linkedNotes > linked.length}
+      <p>Showing the first {linked.length}.</p>
+    {/if}
+    {#if linked.length}
+      <Mentions {workspace} notes={linked} />
+    {:else}
+      <p>No notes link here yet.</p>
+    {/if}
+  </details>
+  <details open>
+    <summary>Unlinked mentions <span>{unlinked.length}</span></summary>
+    {#if unlinked.length}
+      <Mentions {workspace} notes={unlinked} />
+    {:else}
+      <p>No other notes use this note's name.</p>
+    {/if}
+  </details>
+{/if}
 
 <style>
-  aside {
-    min-width: 0;
-    min-height: 0;
-    padding: 6px 6px 24px;
-    overflow-y: auto;
-    border-left: 1px solid var(--line);
-    background: var(--panel);
-  }
-
   summary {
     padding: 6px 8px;
     border-radius: var(--radius);

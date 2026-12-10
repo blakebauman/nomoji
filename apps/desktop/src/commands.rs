@@ -271,7 +271,7 @@ pub fn turns(
 ) -> Result<TurnPage, IpcError> {
     let path = path.as_deref().map(VaultPath::new).transpose()?;
     let is_older = |turn: &&TurnRecord| before.as_ref().is_none_or(|before| turn.turn < *before);
-    workspace.with(|session| -> Result<_, SessionError> {
+    workspace.with_history(|session| -> Result<_, SessionError> {
         let mut turns: Vec<_> = match &path {
             Some(path) => {
                 let turns = session.turns_of(path)?;
@@ -303,7 +303,7 @@ pub fn turn_details(workspace: State<'_, Workspace>, id: String) -> Result<TurnD
 #[tauri::command(async)]
 #[specta::specta]
 pub fn unreviewed_turns(workspace: State<'_, Workspace>) -> Result<Vec<TurnInfo>, IpcError> {
-    workspace.with(|session| -> Result<_, SessionError> {
+    workspace.with_history(|session| -> Result<_, SessionError> {
         let turns = session.unreviewed_turns()?;
         turns.into_iter().map(|turn| describe(session, turn, LISTED_FILES)).collect()
     })
@@ -330,7 +330,7 @@ pub fn reply_to_turn(
 #[tauri::command(async)]
 #[specta::specta]
 pub fn plan_revert(workspace: State<'_, Workspace>, id: String) -> Result<RevertInfo, IpcError> {
-    Ok(workspace.with(|session| session.plan_revert(&id))?.into())
+    Ok(workspace.with_history(|session| session.plan_revert(&id))?.into())
 }
 
 /// Reverts a turn. `files` is what `plan_revert` returned, with a choice for each conflict.
@@ -350,7 +350,7 @@ pub fn revert_turn(
         seen.push((path.clone(), current.map_err(|error| IpcError::invalid(&error))?));
         resolutions.extend(resolution.map(|resolution| (path, resolution.into())));
     }
-    let skipped = workspace.with(|session| session.revert(&id, &seen, &resolutions))?;
+    let skipped = workspace.with_history(|session| session.revert(&id, &seen, &resolutions))?;
     Ok(skipped.iter().map(ToString::to_string).collect())
 }
 
@@ -362,7 +362,7 @@ pub fn highlights(
     path: String,
 ) -> Result<Vec<HighlightInfo>, IpcError> {
     let path = VaultPath::new(&path)?;
-    let found = workspace.with(|session| session.highlights(&path))?;
+    let found = workspace.with_history(|session| session.highlights(&path))?;
     Ok(found.into_iter().map(Into::into).collect())
 }
 

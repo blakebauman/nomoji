@@ -5,6 +5,9 @@ import {
   events,
   type IpcError,
   type OpenProgress,
+  type RevertInfo,
+  type RevertResolution,
+  type TurnInfo,
   type VaultInfo,
 } from "@nomoji/ipc";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -28,6 +31,8 @@ export interface LinkPrompt {
   answer: (update: boolean | null) => void;
 }
 
+export type DetailsPane = "backlinks" | "history";
+
 /** The open vault and everything the window shows of it. */
 export class Workspace {
   ready = $state(false);
@@ -40,7 +45,15 @@ export class Workspace {
   recentVaults = $state.raw<VaultInfo[]>([]);
   entries = $state.raw<EntryInfo[]>([]);
   tabs = $state<Buffer[]>([]);
-  activePath = $state<string | null>(null);
+  #activePath = $state<string | null>(null);
+  /** The turn shown in place of the active note. */
+  viewing = $state<string | null>(null);
+  /** Goes up whenever the history or what has been reviewed may have changed. */
+  historyVersion = $state(0);
+  /** Agents' turns to review, newest first. */
+  unreviewed = $state.raw<TurnInfo[]>([]);
+  /** What is shown beside the note, if anything. */
+  details = $state<DetailsPane | null>(innerWidth >= 1000 ? "backlinks" : null);
   error = $state<string | null>(null);
   linkPrompt = $state.raw<LinkPrompt | null>(null);
   /** Goes up whenever searches, backlinks and tags may have changed. */
@@ -63,6 +76,10 @@ export class Workspace {
       events.indexChanged.listen(() => {
         this.indexVersion++;
       }),
+      events.historyChanged.listen(() => {
+        this.historyVersion++;
+        this.#listUnreviewed();
+      }),
       getCurrentWindow().onCloseRequested(async (event) => {
         await this.saveAll();
         // Text kept as a draft comes back with the vault.
@@ -76,6 +93,16 @@ export class Workspace {
     return () => {
       for (const listener of listeners) listener.then((stop) => stop());
     };
+  }
+
+  get activePath() {
+    return this.#activePath;
+  }
+
+  /** Also shows the note, if a turn was in its place. */
+  set activePath(path: string | null) {
+    this.#activePath = path;
+    this.viewing = null;
   }
 
   async #begin() {
@@ -157,6 +184,7 @@ export class Workspace {
     this.#clear(vault);
     await this.refresh();
     await this.#restoreDrafts();
+    this.#listUnreviewed();
     await this.#listRecent();
   }
 
@@ -184,6 +212,7 @@ export class Workspace {
     this.tabs = [];
     this.activePath = null;
     this.entries = [];
+    this.unreviewed = [];
     this.vault = vault;
   }
 
@@ -365,13 +394,87 @@ export class Workspace {
     return this.entries.map((entry) => entry.path);
   }
 
+  async #listUnreviewed() {
+    const { vault } = this;
+    const result = await commands.unreviewedTurns();
+    if (this.vault !== vault) return;
+    if (result.status === "ok") this.unreviewed = result.data;
+    else if (result.error.kind !== "noVault") this.error = result.error.message;
+  }
+
+  showTurn(id: string) {
+    this.viewing = id;
+  }
+
+  hideTurn() {
+    this.viewing = null;
+    this.focusEditor();
+  }
+
+  async acceptTurn(id: string) {
+    await this.#run(commands.acceptTurn(id));
+  }
+
+  /** Says what an agent should do next. Returns whether that worked. */
+  async replyTo(id: string, reply: string): Promise<boolean> {
+    return (await this.#run(commands.replyToTurn(id, reply))) !== undefined;
+  }
+
+  /** What reverting a turn would do. `again` keeps showing the error from the last attempt. */
+  async planRevert(id: string, again = false): Promise<RevertInfo | undefined> {
+    const { error } = this;
+    await this.saveAll();
+    const plan = await this.#run(commands.planRevert(id));
+    if (again && plan) this.error = error;
+    return plan;
+  }
+
+  /** Reverts a turn as planned. Returns whether that worked. */
+  async revert(
+    id: string,
+    plan: RevertInfo,
+    resolutions: Map<string, RevertResolution>,
+  ): Promise<boolean> {
+    const { tabs } = this;
+    try {
+      for (const tab of tabs) {
+        if (await tab.hold()) continue;
+        this.error = `${basename(tab.path)} has changes that couldn't be saved.`;
+        return false;
+      }
+      const files = plan.files.map(({ path, current }) => {
+        return { path, current, resolution: resolutions.get(path) ?? null };
+      });
+      const skipped = await this.#run(commands.revertTurn(id, files));
+      if (!skipped) return false;
+      for (const { path, current, action } of plan.files) {
+        const moved = action.kind === "restore" || action.kind === "conflict" ? action.to : path;
+        const kept = resolutions.get(path)?.kind === "keep";
+        if (moved === path || current === null || kept || skipped.includes(moved)) continue;
+        for (const tab of tabs) if (tab.path === path) tab.path = moved;
+        if (this.#activePath === path) this.#activePath = moved;
+      }
+      await this.refresh();
+      if (skipped.length) {
+        const names = skipped.map(title).join(", ");
+        this.error = `${names} couldn't be reverted. Try again to finish.`;
+      }
+      return true;
+    } finally {
+      for (const tab of tabs) tab.release();
+      await Promise.all(tabs.map((tab) => tab.diskChanged()));
+    }
+  }
+
   #removeTabs(remove: (tab: Buffer) => boolean) {
     const index = this.tabs.findIndex((tab) => tab.path === this.activePath);
     const before = this.tabs.slice(0, Math.max(0, index)).filter((tab) => !remove(tab)).length;
     this.tabs = this.tabs.filter((tab) => !remove(tab));
     if (!this.tabs.some((tab) => tab.path === this.activePath)) {
       // The neighbor that takes its place, or the last tab.
+      const { viewing } = this;
       this.activePath = (this.tabs[before] ?? this.tabs.at(-1))?.path ?? null;
+      this.viewing = viewing;
     }
   }
 

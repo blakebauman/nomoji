@@ -11,6 +11,10 @@
   --accent-hover: light-dark(oklch(0.47 0.13 50), oklch(0.8 0.12 60));
   --selected: light-dark(oklch(0.94 0.035 60), oklch(0.29 0.045 55));
   --danger: light-dark(oklch(0.5 0.18 25), oklch(0.75 0.14 25));
+  --added: light-dark(oklch(0.95 0.05 150), oklch(0.28 0.05 150));
+  --removed: light-dark(oklch(0.95 0.035 20), oklch(0.28 0.055 20));
+  --agent: light-dark(oklch(0.95 0.035 240), oklch(0.27 0.04 240));
+  --mono: ui-monospace, "Cascadia Mono", Menlo, monospace;
   --radius: 5px;
   --layer-menu: 10;
   --layer-notice: 20;
@@ -39,7 +43,8 @@ body {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -71,4 +76,42 @@ button {
 
 .icon-button:active {
   background: var(--line);
+}
+
+.button {
+  padding: 4px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.button:focus-visible {
+  outline-offset: 1px;
+}
+
+.button:disabled {
+  opacity: 0.5;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.button.main {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button.main:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  resize: vertical;
 }
