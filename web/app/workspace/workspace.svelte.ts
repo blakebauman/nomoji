@@ -1,5 +1,6 @@
 import type { Link, LinkSuggestion } from "@nomoji/editor";
 import {
+  type AgentSettings,
   commands,
   type EntryInfo,
   events,
@@ -12,6 +13,7 @@ import {
 } from "@nomoji/ipc";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { tick } from "svelte";
+import { Agents } from "../features/agents/agents.svelte";
 import { search } from "../features/quick-switcher/search";
 import { Buffer } from "./buffer.svelte";
 import { basename, join, normalize, parent, rebase, title, unusedPath, within } from "./paths";
@@ -31,6 +33,9 @@ export interface LinkPrompt {
   answer: (update: boolean | null) => void;
 }
 
+/** What is shown in place of the active note. An agent without an id is a new one. */
+export type View = { turn: string } | { agent: string | null };
+
 export type DetailsPane = "backlinks" | "history";
 
 /** The open vault and everything the window shows of it. */
@@ -46,8 +51,7 @@ export class Workspace {
   entries = $state.raw<EntryInfo[]>([]);
   tabs = $state<Buffer[]>([]);
   #activePath = $state<string | null>(null);
-  /** The turn shown in place of the active note. */
-  viewing = $state<string | null>(null);
+  viewing = $state.raw<View | null>(null);
   /** Goes up whenever the history or what has been reviewed may have changed. */
   historyVersion = $state(0);
   /** Agents' turns to review, newest first. */
@@ -58,6 +62,7 @@ export class Workspace {
   linkPrompt = $state.raw<LinkPrompt | null>(null);
   /** Goes up whenever searches, backlinks and tags may have changed. */
   indexVersion = $state(0);
+  readonly agents = new Agents();
   active = $derived(this.tabs.find((tab) => tab.path === this.activePath));
   /** Whether the user has been warned that closing loses changes. */
   #closeAnyway = false;
@@ -79,7 +84,9 @@ export class Workspace {
       events.historyChanged.listen(() => {
         this.historyVersion++;
         this.#listUnreviewed();
+        this.agents.refresh();
       }),
+      events.agentsChanged.listen(() => this.agents.refresh()),
       getCurrentWindow().onCloseRequested(async (event) => {
         await this.saveAll();
         // Text kept as a draft comes back with the vault.
@@ -99,7 +106,7 @@ export class Workspace {
     return this.#activePath;
   }
 
-  /** Also shows the note, if a turn was in its place. */
+  /** Also shows the note, if something was in its place. */
   set activePath(path: string | null) {
     this.#activePath = path;
     this.viewing = null;
@@ -185,6 +192,7 @@ export class Workspace {
     await this.refresh();
     await this.#restoreDrafts();
     this.#listUnreviewed();
+    this.agents.refresh();
     await this.#listRecent();
   }
 
@@ -213,6 +221,7 @@ export class Workspace {
     this.activePath = null;
     this.entries = [];
     this.unreviewed = [];
+    this.agents.clear();
     this.vault = vault;
   }
 
@@ -403,12 +412,73 @@ export class Workspace {
   }
 
   showTurn(id: string) {
-    this.viewing = id;
+    this.viewing = { turn: id };
   }
 
-  hideTurn() {
+  /** The turn that is shown, if any. */
+  get viewedTurn(): string | null {
+    return this.viewing && "turn" in this.viewing ? this.viewing.turn : null;
+  }
+
+  /** Shows an agent, or with `null`, what it takes to add one. */
+  showAgent(id: string | null) {
+    this.viewing = { agent: id };
+  }
+
+  /** Goes back to the active note. */
+  hideView() {
     this.viewing = null;
     this.focusEditor();
+  }
+
+  async saveAgent(agent: AgentSettings, isNew: boolean): Promise<boolean> {
+    if ((await this.#run(commands.saveAgent(agent, isNew))) === undefined) return false;
+    await this.agents.refresh();
+    return true;
+  }
+
+  async removeAgent(id: string): Promise<boolean> {
+    return (await this.#run(commands.removeAgent(id))) !== undefined;
+  }
+
+  connectAgent(id: string) {
+    return this.#run(commands.connectAgent(id));
+  }
+
+  disconnectAgent(id: string) {
+    return this.#run(commands.disconnectAgent(id));
+  }
+
+  /** Returns whether it was saved. */
+  async saveKey(agent: string, key: string): Promise<boolean> {
+    const lasts = await this.#run(commands.saveKey(agent, key));
+    if (lasts === false) {
+      this.error = "The system's keychain isn't available, so the key lasts until NOMOJI closes.";
+    }
+    return lasts !== undefined;
+  }
+
+  removeKey(agent: string) {
+    return this.#run(commands.removeKey(agent));
+  }
+
+  /** Has an agent do something. Returns whether it began. */
+  async runAgent(id: string, intent: string): Promise<boolean> {
+    // It reads what is on the disk.
+    await this.saveAll();
+    return (await this.#run(commands.runAgent(id, intent))) !== undefined;
+  }
+
+  stopAgent(id: string) {
+    return this.#run(commands.stopAgent(id));
+  }
+
+  approve(ticket: number, all: boolean) {
+    return this.#run(commands.approve(ticket, all));
+  }
+
+  deny(ticket: number) {
+    return this.#run(commands.deny(ticket, ""));
   }
 
   async acceptTurn(id: string) {

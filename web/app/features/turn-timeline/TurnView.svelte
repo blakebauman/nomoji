@@ -112,6 +112,20 @@
     await refocus();
   }
 
+  const canContinue = $derived(
+    workspace.agents.list.some(
+      ({ settings }) =>
+        turn?.actor.kind === "agent" && settings.id === turn.actor.id && settings.model,
+    ),
+  );
+
+  async function carryOn() {
+    if (!turn?.reply) return;
+    const agent = turn.actor.id;
+    const intent = `The user replied to your turn ${id}. Ask for your next turn with that as replies_to. They said: ${turn.reply}`;
+    if (await workspace.runAgent(agent, intent)) workspace.showAgent(agent);
+  }
+
   /** Takes the keyboard back from a button that has gone. */
   async function refocus() {
     await tick();
@@ -125,7 +139,7 @@
       plan = null;
       replying = false;
       refocus();
-    } else workspace.hideTurn();
+    } else workspace.hideView();
   }
 </script>
 
@@ -163,7 +177,7 @@
             <button class="button main" disabled={busy} onclick={accept}>Accept</button>
           {/if}
         {/if}
-        <button class="icon-button" aria-label="Close" title="Close (Esc)" onclick={() => workspace.hideTurn()}>
+        <button class="icon-button" aria-label="Close" title="Close (Esc)" onclick={() => workspace.hideView()}>
           <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
             <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" />
           </svg>
@@ -181,7 +195,13 @@
         </div>
       </form>
     {:else if turn.reply}
-      <p class="reply"><strong>Your reply, waiting for {actorName(turn.actor)}:</strong> {turn.reply}</p>
+      <p class="reply">
+        <strong>Your reply, waiting for {actorName(turn.actor)}:</strong>
+        {turn.reply}
+        {#if canContinue}
+          <button class="button" onclick={carryOn}>Have it continue</button>
+        {/if}
+      </p>
     {/if}
 
     {#if plan}
@@ -285,6 +305,10 @@
     display: flex;
     justify-content: end;
     gap: 8px;
+  }
+
+  .reply .button {
+    margin-left: 8px;
   }
 
   .reply {

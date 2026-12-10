@@ -5,7 +5,8 @@
   /** How many lines to show at first. */
   const LIMIT = 400;
 
-  const { change }: { change: FileChange } = $props();
+  /** `bare` leaves out what happened, such as when it has yet to. */
+  const { change, bare = false }: { change: FileChange; bare?: boolean } = $props();
   let all = $state(false);
   const lines = $derived(change.diff == null ? null : parseDiff(change.diff));
   const shown = $derived(all ? lines : lines?.slice(0, LIMIT));
@@ -14,7 +15,7 @@
 </script>
 
 <section>
-  <h3 title={change.path}>{describeChange(change)}</h3>
+  {#if !bare}<h3 title={change.path}>{describeChange(change)}</h3>{/if}
   {#if lines === null || shown == null}
     <p>The text of this change isn't known.</p>
   {:else if lines.length}

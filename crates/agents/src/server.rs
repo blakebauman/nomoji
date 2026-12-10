@@ -2,7 +2,7 @@
 
 use std::convert::Infallible;
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -52,14 +52,18 @@ impl Server {
             .thread_name("mcp")
             .enable_all()
             .build()?;
-        let listener = runtime.block_on(async {
-            // Only this computer can reach this address.
-            match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
-                Err(_) if port != 0 => TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await,
-                result => result,
-            }
-        })?;
-        let port = listener.local_addr().map(|address: SocketAddr| address.port())?;
+        // Only this computer can reach this address.
+        let listener = match std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
+            Err(_) if port != 0 => std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)),
+            result => result,
+        }?;
+        listener.set_nonblocking(true)?;
+        let port = listener.local_addr()?.port();
+        // This may be on a thread of another runtime, which must not be blocked.
+        let listener = {
+            let _in_runtime = runtime.enter();
+            TcpListener::from_std(listener)?
+        };
         runtime.spawn(async move {
             loop {
                 match listener.accept().await {

@@ -301,3 +301,10 @@ fn stdio_survives_whatever_comes() {
     assert_eq!(replies[1]["id"], "q");
     assert_eq!(replies[1]["error"]["message"], "NOMOJI is not running");
 }
+
+#[test]
+fn it_can_start_and_stop_on_a_thread_of_another_runtime() {
+    let runtime = tokio::runtime::Builder::new_multi_thread().build().unwrap();
+    let task = runtime.spawn(async { drop(Fixture::new()) });
+    runtime.block_on(task).unwrap();
+}

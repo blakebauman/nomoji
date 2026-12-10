@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use nomoji_agents::{AgentConfig, Provider, Runs, Server, Toolbox, host, load, save};
 use nomoji_bindings::{AgentInfo, AgentSettings, ConnectionInfo, IpcError, RunInfo};
+use nomoji_turn::Actor;
 
+use crate::commands::plain;
 use crate::keys::Keys;
 use crate::settings::{self, Settings, SettingsFile};
 use crate::workspace::{AgentAccess, Workspace, lock};
@@ -106,7 +108,16 @@ impl Agents {
     }
 
     pub fn list(&self, workspace: &Workspace) -> Result<Vec<AgentInfo>, IpcError> {
-        let agents = workspace.with(|session| load(session))?;
+        let (agents, turns) = workspace.with(|session| -> Result<_, IpcError> {
+            let turns = session.active_turns();
+            let turns: BTreeMap<_, _> = turns
+                .filter_map(|record| match &record.actor {
+                    Actor::Agent(id) => Some((id.clone(), record.turn.clone())),
+                    _ => None,
+                })
+                .collect();
+            Ok((load(session)?, turns))
+        })?;
         let Settings { vaults, keys } = self.settings.get();
         let connected = self.with(|current| {
             let found = vaults.get(&settings::key(&current.access.root));
@@ -118,6 +129,7 @@ impl Agents {
                 host: url.and_then(host),
                 has_key: url.is_some_and(|url| keys.contains(url) || self.keys.is_kept(url)),
                 connected: connected.contains_key(&agent.id),
+                turn: turns.get(&agent.id).cloned(),
                 settings: agent.into(),
             }
         });
@@ -183,7 +195,7 @@ impl Agents {
             self.serve(current).map_err(other)?;
             let port = current.server.as_ref().map_or(0, Server::port);
             let program = std::env::current_exe().map_err(other)?;
-            let args = ["mcp", "--vault", &root, "--agent", id].map(str::to_owned).to_vec();
+            let args = ["mcp", "--vault", &plain(&root), "--agent", id].map(str::to_owned).to_vec();
             Ok(ConnectionInfo {
                 url: format!("http://127.0.0.1:{port}/mcp"),
                 token,

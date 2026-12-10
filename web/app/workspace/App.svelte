@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AgentView from "../features/agents/AgentView.svelte";
   import QuickSwitcher from "../features/quick-switcher/QuickSwitcher.svelte";
   import Sidebar from "../features/sidebar/Sidebar.svelte";
   import TurnView from "../features/turn-timeline/TurnView.svelte";
@@ -19,6 +20,12 @@
     workspace.details = workspace.details === pane ? null : pane;
   }
 
+  function showAgents() {
+    sidebar?.showAgents();
+    const [next] = workspace.agents.approvals;
+    if (next) workspace.showAgent(next.actor.id);
+  }
+
   const showing = $derived(
     workspace.vault !== null && workspace.opening === null && workspace.largeFolder === null,
   );
@@ -37,6 +44,7 @@
       else if (key === "b") toggle("backlinks");
       else if (key === "h") toggle("history");
       else if (key === "e") sidebar?.showReview();
+      else if (key === "a") showAgents();
       else return;
     } else if ((isMac ? event.metaKey : event.ctrlKey) && !event.altKey) {
       if (key === "n") sidebar?.newNote();
@@ -77,7 +85,11 @@
       {/each}
       {#if workspace.viewing}
         {#key workspace.viewing}
-          <TurnView {workspace} id={workspace.viewing} />
+          {#if "turn" in workspace.viewing}
+            <TurnView {workspace} id={workspace.viewing.turn} />
+          {:else}
+            <AgentView {workspace} id={workspace.viewing.agent} />
+          {/if}
         {/key}
       {:else if !workspace.tabs.length}
         <p class="empty">Open a note from the list, or press {modifier}P to find one or {modifier}N to create one.</p>
@@ -91,6 +103,10 @@
 {:else if workspace.ready || workspace.opening}
   <Welcome {workspace} />
 {/if}
+
+<p class="announce" role="status">
+  {workspace.agents.approvals.length ? `${workspace.agents.approvals.length} waiting for your approval` : ""}
+</p>
 
 {#if workspace.linkPrompt}
   <LinkPrompt prompt={workspace.linkPrompt} />
@@ -151,6 +167,15 @@
     padding: 24px;
     color: var(--muted);
     text-align: center;
+  }
+
+  .announce {
+    position: fixed;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .notice {

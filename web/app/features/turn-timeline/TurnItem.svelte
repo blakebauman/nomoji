@@ -22,7 +22,7 @@
 <button
   class="turn"
   class:reverted={turn.status === "reverted"}
-  aria-current={workspace.viewing === turn.id ? "true" : undefined}
+  aria-current={workspace.viewedTurn === turn.id ? "true" : undefined}
   onclick={() => workspace.showTurn(turn.id)}
 >
   <span class="what">{turn.intent ?? describeTurn(turn)}</span>

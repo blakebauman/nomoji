@@ -84,7 +84,7 @@ fn info(root: &Path) -> VaultInfo {
 }
 
 /// The path as people write it. Resolving a path on Windows gives `\\?\C:\Notes`.
-fn plain(path: &str) -> String {
+pub fn plain(path: &str) -> String {
     match path.strip_prefix(r"\\?\") {
         Some(rest) => match rest.strip_prefix(r"UNC\") {
             Some(share) => format!(r"\\{share}"),

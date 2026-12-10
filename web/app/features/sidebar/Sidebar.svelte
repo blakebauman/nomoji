@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import type { Workspace } from "../../workspace/workspace.svelte";
+  import AgentList from "../agents/AgentList.svelte";
   import ReviewInbox from "../review-inbox/ReviewInbox.svelte";
   import Timeline from "../turn-timeline/Timeline.svelte";
   import Explorer from "../explorer/Explorer.svelte";
@@ -15,10 +16,14 @@
     { id: "tags", name: "Tags", icon: "M6.5 2 5 14M11 2 9.5 14M2.5 5.5h11M2.5 10.5h11" },
     { id: "history", name: "History", icon: "M2.6 5.2A6 6 0 1 1 2 8M2.2 2.2v3.2h3.2M8 4.5V8l2.5 1.5" },
     { id: "review", name: "Review", icon: "M1.5 9.5h4l1 2h3l1-2h4M3.5 2.5h9l2 7v4h-13v-4z" },
+    { id: "agents", name: "Agents", icon: "M3 6.5h10v7H3zM8 6.5V3M6.5 2.5h3M6 9.5v1M10 9.5v1" },
   ] as const;
   type Pane = (typeof PANES)[number]["id"];
 
-  const count = $derived(workspace.unreviewed.length);
+  const counts = $derived<Partial<Record<Pane, number>>>({
+    review: workspace.unreviewed.length,
+    agents: workspace.agents.approvals.length,
+  });
   let pane = $state<Pane>("files");
   let explorer = $state<Explorer>();
   let search = $state<Search>();
@@ -39,6 +44,10 @@
     pane = "review";
   }
 
+  export function showAgents() {
+    pane = "agents";
+  }
+
   async function keydown(event: KeyboardEvent) {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
     if (!step) return;
@@ -53,13 +62,14 @@
 <div class="sidebar">
   <div class="panes" role="tablist" aria-label="Sidebar" tabindex="-1" bind:this={list} onkeydown={keydown}>
     {#each PANES as { id, name, icon } (id)}
+      {@const count = counts[id] ?? 0}
       <button
         class="icon-button"
         role="tab"
         id="pane-tab-{id}"
         aria-selected={id === pane}
         aria-controls="pane-{id}"
-        aria-label={id === "review" && count ? `Review, ${count} waiting` : name}
+        aria-label={count ? `${name}, ${count} waiting` : name}
         title={name}
         tabindex={id === pane ? 0 : -1}
         onclick={() => (id === "search" ? showSearch() : (pane = id))}
@@ -67,7 +77,7 @@
         <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
           <path d={icon} />
         </svg>
-        {#if id === "review" && count}<span class="count" aria-hidden="true">{count > 99 ? "99+" : count}</span>{/if}
+        {#if count}<span class="count" aria-hidden="true">{count > 99 ? "99+" : count}</span>{/if}
       </button>
     {/each}
   </div>
@@ -89,6 +99,9 @@
   </div>
   <div class="pane list" role="tabpanel" id="pane-review" aria-labelledby="pane-tab-review" hidden={pane !== "review"}>
     <ReviewInbox {workspace} />
+  </div>
+  <div class="pane list" role="tabpanel" id="pane-agents" aria-labelledby="pane-tab-agents" hidden={pane !== "agents"}>
+    <AgentList {workspace} />
   </div>
 </div>
 

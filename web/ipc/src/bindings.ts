@@ -127,6 +127,8 @@ export type AgentInfo_Deserialize = {
 	hasKey: boolean,
 	/**  Whether another program can connect as it. */
 	connected: boolean,
+	/**  The turn it has. */
+	turn?: string | null,
 };
 
 /**  An agent, and what this computer keeps for it. */
@@ -138,6 +140,8 @@ export type AgentInfo_Serialize = {
 	hasKey: boolean,
 	/**  Whether another program can connect as it. */
 	connected: boolean,
+	/**  The turn it has. */
+	turn: string | null,
 };
 
 /**  An agent, as it is kept in the vault. */

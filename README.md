@@ -1,6 +1,9 @@
 # NOMOJI
 
-A local-first markdown knowledge base where people and AI agents work in the same vault. It is in early development: you can open a folder, organize its notes and edit them.
+A local-first markdown knowledge base where people and AI agents work in the same vault. It is in early development: you can open a folder, edit and organize its notes, and let agents work in it under your review.
+
+- [Use agents](docs/agents.md)
+- [Security](docs/security.md)
 
 ## Develop
 

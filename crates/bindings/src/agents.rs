@@ -126,6 +126,8 @@ pub struct AgentInfo {
     pub has_key: bool,
     /// Whether another program can connect as it.
     pub connected: bool,
+    /// The turn it has.
+    pub turn: Option<String>,
 }
 
 /// What another program needs to connect as an agent. It is as good as a password.
