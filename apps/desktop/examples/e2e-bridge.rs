@@ -8,6 +8,7 @@ use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
+use nomoji_desktop::System;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponseBody};
@@ -23,7 +24,11 @@ struct Request {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let app = nomoji_desktop::build(mock_builder(), mock_context(noop_assets()), delete)?;
+    let system = System {
+        trash: delete,
+        pick_folder: |_| std::env::var_os("NOMOJI_E2E_VAULT").map(Into::into),
+    };
+    let app = nomoji_desktop::build(mock_builder(), mock_context(noop_assets()), system)?;
     let webview = WebviewWindowBuilder::new(&app, "main", Default::default()).build()?;
     for name in ["vault-changed", "sync-failed"] {
         app.listen_any(name, move |event| {

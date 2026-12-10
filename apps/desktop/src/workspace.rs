@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
@@ -20,6 +20,7 @@ const IDLE_CHECK: Duration = Duration::from_secs(10);
 pub struct Workspace {
     open: Arc<Mutex<Option<Open>>>,
     trash: Trash,
+    pick: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
     events: Arc<Events>,
 }
 
@@ -36,11 +37,17 @@ struct Events {
 impl Workspace {
     pub fn new(
         trash: Trash,
+        pick: impl Fn() -> Option<PathBuf> + Send + Sync + 'static,
         changed: impl Fn(VaultChanged) + Send + Sync + 'static,
         failed: impl Fn(SyncFailed) + Send + Sync + 'static,
     ) -> Self {
         let events = Arc::new(Events { changed: Box::new(changed), failed: Box::new(failed) });
-        Self { open: Arc::default(), trash, events }
+        Self { open: Arc::default(), trash, pick: Box::new(pick), events }
+    }
+
+    /// Asks the user for a folder.
+    pub fn pick(&self) -> Option<PathBuf> {
+        (self.pick)()
     }
 
     /// Opens a vault, closing any other.

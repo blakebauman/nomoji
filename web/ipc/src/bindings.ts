@@ -7,6 +7,10 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	/**  Asks the user for a folder and opens it. `null` if they cancel. */
+	pickVault: (options?: InvokeOptions) => typedError<VaultInfo | null, IpcError>(__TAURI_INVOKE("pick_vault", undefined, options)),
+	/**  The vault that is already open, if any. */
+	currentVault: (options?: InvokeOptions) => __TAURI_INVOKE<VaultInfo | null>("current_vault", undefined, options),
 	openVault: (path: string, options?: InvokeOptions) => typedError<VaultInfo, IpcError>(__TAURI_INVOKE("open_vault", { path }, options)),
 	listEntries: (options?: InvokeOptions) => typedError<EntryInfo[], IpcError>(__TAURI_INVOKE("list_entries", undefined, options)),
 	openNote: (path: string, options?: InvokeOptions) => typedError<NoteContent, IpcError>(__TAURI_INVOKE("open_note", { path }, options)),

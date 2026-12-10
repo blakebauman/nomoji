@@ -1,6 +1,6 @@
 # NOMOJI
 
-A local-first markdown knowledge base where people and AI agents work in the same vault. The repository is at milestone M0: the app opens a window and has no features yet.
+A local-first markdown knowledge base where people and AI agents work in the same vault. It is in early development: you can open a folder and organize its notes, but not edit them yet.
 
 ## Develop
 

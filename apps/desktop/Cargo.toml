@@ -16,6 +16,7 @@ nomoji-vault.workspace = true
 serde.workspace = true
 specta.workspace = true
 tauri.workspace = true
+tauri-plugin-dialog = "2.9"
 tauri-specta.workspace = true
 
 [dev-dependencies]

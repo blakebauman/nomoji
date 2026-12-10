@@ -14,10 +14,35 @@ pub fn app_info() -> AppInfo {
     AppInfo::current()
 }
 
+/// Asks the user for a folder and opens it. `null` if they cancel.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn pick_vault(workspace: State<'_, Workspace>) -> Result<Option<VaultInfo>, IpcError> {
+    match workspace.pick() {
+        Some(folder) => open(&workspace, &folder).map(Some),
+        None => Ok(None),
+    }
+}
+
 #[tauri::command(async)]
 #[specta::specta]
 pub fn open_vault(workspace: State<'_, Workspace>, path: String) -> Result<VaultInfo, IpcError> {
-    workspace.open(Path::new(&path))?;
+    open(&workspace, Path::new(&path))
+}
+
+/// The vault that is already open, if any.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn current_vault(workspace: State<'_, Workspace>) -> Option<VaultInfo> {
+    current(&workspace).ok()
+}
+
+fn open(workspace: &Workspace, root: &Path) -> Result<VaultInfo, IpcError> {
+    workspace.open(root)?;
+    current(workspace)
+}
+
+fn current(workspace: &Workspace) -> Result<VaultInfo, IpcError> {
     workspace.with(|session| -> Result<_, IpcError> {
         let root = session.vault().root();
         let name = root.file_name().unwrap_or(root.as_os_str());

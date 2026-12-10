@@ -1,4 +1,74 @@
 :root {
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
+  --bg: light-dark(oklch(1 0 0), oklch(0.18 0 0));
+  --panel: light-dark(oklch(0.97 0 0), oklch(0.15 0 0));
+  --hover: light-dark(oklch(0.93 0 0), oklch(0.23 0 0));
+  --line: light-dark(oklch(0.89 0 0), oklch(0.28 0 0));
+  --ink: light-dark(oklch(0.22 0 0), oklch(0.92 0 0));
+  --muted: light-dark(oklch(0.46 0 0), oklch(0.7 0 0));
+  --accent: light-dark(oklch(0.53 0.13 50), oklch(0.75 0.13 60));
+  --on-accent: light-dark(oklch(1 0 0), oklch(0.18 0 0));
+  --accent-hover: light-dark(oklch(0.47 0.13 50), oklch(0.8 0.12 60));
+  --selected: light-dark(oklch(0.94 0.035 60), oklch(0.29 0.045 55));
+  --danger: light-dark(oklch(0.5 0.18 25), oklch(0.75 0.14 25));
+  --radius: 5px;
+  --layer-menu: 10;
+  --layer-notice: 20;
+  font:
+    13px / 1.4 system-ui,
+    sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius);
+  color: var(--muted);
+}
+
+.icon-button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.icon-button:active {
+  background: var(--line);
 }
