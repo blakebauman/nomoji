@@ -1,0 +1,204 @@
+//! Change records, as specified in `docs/spec/turns.md`.
+
+use std::time::{Duration, SystemTime};
+
+use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
+use nomoji_vault::{ContentHash, VaultPath};
+use serde::{Deserialize, Serialize};
+use similar::TextDiff;
+use thiserror::Error;
+use ulid::Ulid;
+
+use crate::{Actor, TurnState};
+
+/// The version of the format this build reads and writes.
+pub const FORMAT: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnRecord {
+    pub format: u32,
+    pub turn: String,
+    pub actor: Actor,
+    pub scope: Vec<String>,
+    pub state: TurnState,
+    pub started: String,
+    pub completed: Option<String>,
+    pub changes: Vec<Change>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    pub op: Op,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    pub before: Option<FileVersion>,
+    pub after: Option<FileVersion>,
+    pub diff: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Op {
+    Created,
+    Modified,
+    Renamed,
+    Deleted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileVersion {
+    pub sha256: String,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Error)]
+pub enum RecordError {
+    #[error("this change record uses format {0}, which this version of NOMOJI cannot read")]
+    UnknownFormat(u32),
+    #[error("this change record is not valid")]
+    Invalid(#[from] serde_json::Error),
+}
+
+impl TurnRecord {
+    pub(crate) fn start(actor: Actor, now: &ZonedDateTime) -> Self {
+        let time = SystemTime::try_from(now.timestamp()).unwrap_or_else(|_| SystemTime::now());
+        let turn = Ulid::from_datetime(time);
+        Self {
+            format: FORMAT,
+            turn: turn.to_string(),
+            actor,
+            scope: Vec::new(),
+            state: TurnState::Active,
+            started: format_time(now),
+            completed: None,
+            changes: Vec::new(),
+        }
+    }
+
+    pub fn parse(json: &[u8]) -> Result<Self, RecordError> {
+        #[derive(Deserialize)]
+        struct Header {
+            format: u32,
+        }
+        match serde_json::from_slice::<Header>(json)?.format {
+            FORMAT => Ok(serde_json::from_slice(json)?),
+            format => Err(RecordError::UnknownFormat(format)),
+        }
+    }
+
+    pub(crate) fn to_json(&self) -> Result<Vec<u8>, serde_json::Error> {
+        let mut json = serde_json::to_vec_pretty(self)?;
+        json.push(b'\n');
+        Ok(json)
+    }
+
+    /// Where the record is stored within `.nomoji/`.
+    pub(crate) fn file_name(&self) -> String {
+        let month = Ulid::from_string(&self.turn)
+            .ok()
+            .and_then(|id| i64::try_from(id.timestamp_ms()).ok())
+            .and_then(|ms| Timestamp::from_millisecond(ms).ok())
+            .unwrap_or_default()
+            .to_zoned_datetime(TimeZone::UTC)
+            .strftime("%Y/%m");
+        format!("turns/{month}/{}.changes.json", self.turn)
+    }
+
+    /// Replaces any change to the same path.
+    pub(crate) fn set_change(&mut self, change: Change) {
+        for path in change.from.iter().chain([&change.path]) {
+            if !self.scope.contains(path) {
+                self.scope.push(path.clone());
+            }
+        }
+        match self.changes.iter_mut().find(|existing| existing.path == change.path) {
+            Some(existing) => *existing = change,
+            None => self.changes.push(change),
+        }
+    }
+}
+
+impl Change {
+    pub(crate) fn created(path: &VaultPath, after: &[u8]) -> Self {
+        Self::new(Op::Created, path, None, Some(after))
+    }
+
+    pub(crate) fn modified(path: &VaultPath, before: &[u8], after: &[u8]) -> Self {
+        Self::new(Op::Modified, path, Some(before), Some(after))
+    }
+
+    pub(crate) fn renamed(from: &VaultPath, to: &VaultPath, content: &[u8]) -> Self {
+        let from = Some(from.to_string());
+        Self { from, ..Self::new(Op::Renamed, to, Some(content), Some(content)) }
+    }
+
+    fn new(op: Op, path: &VaultPath, before: Option<&[u8]>, after: Option<&[u8]>) -> Self {
+        Self {
+            op,
+            path: path.to_string(),
+            from: None,
+            before: before.map(FileVersion::of),
+            after: after.map(FileVersion::of),
+            diff: diff(before.unwrap_or_default(), after.unwrap_or_default()),
+        }
+    }
+}
+
+impl FileVersion {
+    fn of(bytes: &[u8]) -> Self {
+        Self { sha256: ContentHash::of(bytes).to_string(), bytes: bytes.len() as u64 }
+    }
+}
+
+pub(crate) fn format_time(time: &ZonedDateTime) -> String {
+    time.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
+}
+
+fn diff(before: &[u8], after: &[u8]) -> Option<String> {
+    let before = std::str::from_utf8(before).ok()?;
+    let after = std::str::from_utf8(after).ok()?;
+    // Split only on `\n`. A lone `\r` is not a line ending in a unified diff.
+    let before: Vec<&str> = before.split_inclusive('\n').collect();
+    let after: Vec<&str> = after.split_inclusive('\n').collect();
+    let diff = TextDiff::configure()
+        .newline_terminated(true)
+        // Past this the diff is still correct, but may not be the shortest.
+        .timeout(Duration::from_millis(250))
+        .diff_slices(&before, &after);
+    Some(diff.unified_diff().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diffs_keep_line_endings_and_missing_newlines() {
+        assert_eq!(
+            diff(b"a\r\nb\rc\nend", b"a\r\nb\rd\nend").unwrap(),
+            "@@ -1,3 +1,3 @@\n a\r\n-b\rc\n+b\rd\n end\n\\ No newline at end of file\n"
+        );
+        assert_eq!(diff(b"same", b"same").unwrap(), "");
+        assert_eq!(diff(b"\xff", b"text"), None);
+    }
+
+    #[test]
+    fn records_round_trip_and_live_under_their_utc_month() {
+        let now: ZonedDateTime = "2026-11-30T23:30:00-07:00[America/Denver]".parse().unwrap();
+        let mut record = TurnRecord::start(Actor::Human("local".into()), &now);
+        record.set_change(Change::created(&VaultPath::new("a.md").unwrap(), b"text"));
+        assert_eq!(record.started, "2026-11-30T23:30:00-07:00");
+        assert_eq!(record.file_name(), format!("turns/2026/12/{}.changes.json", record.turn));
+        assert_eq!(TurnRecord::parse(&record.to_json().unwrap()).unwrap(), record);
+    }
+
+    #[test]
+    fn unknown_formats_are_rejected_and_unknown_fields_ignored() {
+        let error = TurnRecord::parse(br#"{"format": 2, "anything": true}"#).unwrap_err();
+        assert!(matches!(error, RecordError::UnknownFormat(2)));
+        let known = br#"{"format":1,"turn":"x","actor":"external","scope":[],"state":"active",
+            "started":"","completed":null,"changes":[],"later":1}"#;
+        assert_eq!(TurnRecord::parse(known).unwrap().actor, Actor::External);
+    }
+}

@@ -196,6 +196,25 @@ impl Vault {
         fs::create_dir(&target).map_err(|error| exists_or_io(error, path))
     }
 
+    /// Atomically writes a file in `.nomoji/`.
+    pub fn write_state(&self, name: &str, bytes: &[u8]) -> Result<(), VaultError> {
+        let target = self.root.join(".nomoji").join(name);
+        create_parent(&target)?;
+        let temp = self.temp_file(bytes)?;
+        temp.as_file().sync_all()?;
+        temp.persist(&target).map_err(|error| error.error)?;
+        sync_parent(&target)?;
+        Ok(())
+    }
+
+    /// Removes a file in `.nomoji/`, if it exists.
+    pub fn remove_state(&self, name: &str) -> Result<(), VaultError> {
+        match fs::remove_file(self.root.join(".nomoji").join(name)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        }
+    }
+
     /// The filesystem path for `path`, refusing to pass through a symbolic link.
     fn resolve(&self, path: &VaultPath) -> Result<PathBuf, VaultError> {
         let mut resolved = self.root.clone();
