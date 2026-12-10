@@ -207,6 +207,36 @@ impl Vault {
         Ok(())
     }
 
+    /// Reads a file in `.nomoji/`. `None` if it does not exist.
+    pub fn read_state(&self, name: &str) -> Result<Option<Vec<u8>>, VaultError> {
+        match fs::read(self.root.join(".nomoji").join(name)) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Like [`Self::write_state`], but a power cut may lose or damage the file.
+    pub fn write_cache(&self, name: &str, bytes: &[u8]) -> Result<(), VaultError> {
+        let target = self.root.join(".nomoji").join(name);
+        create_parent(&target)?;
+        fs::write(target, bytes)?;
+        Ok(())
+    }
+
+    /// Locks the vault against other NOMOJI processes until the file is dropped. `None` if it is
+    /// already locked.
+    pub fn lock(&self) -> Result<Option<File>, VaultError> {
+        let target = self.root.join(".nomoji").join("lock");
+        create_parent(&target)?;
+        let file = File::options().create(true).append(true).open(target)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(fs::TryLockError::Error(error)) => Err(error.into()),
+        }
+    }
+
     /// Removes a file in `.nomoji/`, if it exists.
     pub fn remove_state(&self, name: &str) -> Result<(), VaultError> {
         match fs::remove_file(self.root.join(".nomoji").join(name)) {

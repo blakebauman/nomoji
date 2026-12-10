@@ -61,9 +61,13 @@ pub enum RecordError {
 }
 
 impl TurnRecord {
-    pub(crate) fn start(actor: Actor, now: &ZonedDateTime) -> Self {
+    /// `previous` keeps ids in order even when the clock repeats or goes back.
+    pub(crate) fn start(actor: Actor, now: &ZonedDateTime, previous: Option<Ulid>) -> Self {
         let time = SystemTime::try_from(now.timestamp()).unwrap_or_else(|_| SystemTime::now());
-        let turn = Ulid::from_datetime(time);
+        let mut turn = Ulid::from_datetime(time);
+        if let Some(previous) = previous.filter(|previous| turn <= *previous) {
+            turn = previous.increment().unwrap_or(turn);
+        }
         Self {
             format: FORMAT,
             turn: turn.to_string(),
@@ -121,32 +125,60 @@ impl TurnRecord {
 
 impl Change {
     pub(crate) fn created(path: &VaultPath, after: &[u8]) -> Self {
-        Self::new(Op::Created, path, None, Some(after))
+        Self::new(Op::Created, path, None, Some((FileVersion::of(after), Some(after))))
     }
 
     pub(crate) fn modified(path: &VaultPath, before: &[u8], after: &[u8]) -> Self {
+        Self::modified_from(path, (FileVersion::of(before), Some(before)), after)
+    }
+
+    /// As `modified`, for when the earlier content may be unknown.
+    pub(crate) fn modified_from(path: &VaultPath, before: Side<'_>, after: &[u8]) -> Self {
+        let after = (FileVersion::of(after), Some(after));
         Self::new(Op::Modified, path, Some(before), Some(after))
     }
 
-    pub(crate) fn renamed(from: &VaultPath, to: &VaultPath, content: &[u8]) -> Self {
-        let from = Some(from.to_string());
-        Self { from, ..Self::new(Op::Renamed, to, Some(content), Some(content)) }
+    pub(crate) fn renamed(from: &VaultPath, to: &VaultPath, version: FileVersion) -> Self {
+        Self {
+            op: Op::Renamed,
+            path: to.to_string(),
+            from: Some(from.to_string()),
+            before: Some(version.clone()),
+            after: Some(version),
+            diff: Some(String::new()),
+        }
     }
 
-    fn new(op: Op, path: &VaultPath, before: Option<&[u8]>, after: Option<&[u8]>) -> Self {
+    pub(crate) fn deleted(path: &VaultPath, before: Side<'_>) -> Self {
+        Self::new(Op::Deleted, path, Some(before), None)
+    }
+
+    fn new(op: Op, path: &VaultPath, before: Option<Side<'_>>, after: Option<Side<'_>>) -> Self {
+        // No file at all is empty content; a file of unknown content has no diff.
+        let content = |side: &Option<Side<'_>>| match side {
+            None => Some(Vec::new()),
+            Some((_, content)) => content.map(<[u8]>::to_vec),
+        };
+        let diff = match (content(&before), content(&after)) {
+            (Some(before), Some(after)) => diff(&before, &after),
+            _ => None,
+        };
         Self {
             op,
             path: path.to_string(),
             from: None,
-            before: before.map(FileVersion::of),
-            after: after.map(FileVersion::of),
-            diff: diff(before.unwrap_or_default(), after.unwrap_or_default()),
+            before: before.map(|(version, _)| version),
+            after: after.map(|(version, _)| version),
+            diff,
         }
     }
 }
 
+/// A file's version, and its content if known.
+pub(crate) type Side<'a> = (FileVersion, Option<&'a [u8]>);
+
 impl FileVersion {
-    fn of(bytes: &[u8]) -> Self {
+    pub(crate) fn of(bytes: &[u8]) -> Self {
         Self { sha256: ContentHash::of(bytes).to_string(), bytes: bytes.len() as u64 }
     }
 }
@@ -186,7 +218,7 @@ mod tests {
     #[test]
     fn records_round_trip_and_live_under_their_utc_month() {
         let now: ZonedDateTime = "2026-11-30T23:30:00-07:00[America/Denver]".parse().unwrap();
-        let mut record = TurnRecord::start(Actor::Human("local".into()), &now);
+        let mut record = TurnRecord::start(Actor::Human("local".into()), &now, None);
         record.set_change(Change::created(&VaultPath::new("a.md").unwrap(), b"text"));
         assert_eq!(record.started, "2026-11-30T23:30:00-07:00");
         assert_eq!(record.file_name(), format!("turns/2026/12/{}.changes.json", record.turn));

@@ -54,10 +54,14 @@ Readers must reject a `format` they do not know and ignore fields they do not kn
 
 ## Write order
 
-1. Write the change record, with the intended `after`.
-2. Write the note atomically.
+1. Write the intended change to `.nomoji/journal.json`.
+2. Write the change record.
+3. Write the note atomically.
+4. Remove the journal when the turn ends.
 
-If NOMOJI stops between the steps, the next open compares hashes. A note matching `after` was written. One matching `before` was not, and the change is dropped from the record. Anything else is recorded as an `external` turn.
+If NOMOJI stops before step 4, the next open compares the disk with the journal. A change whose `after` is on disk happened and is kept. One with no evidence that it was written is dropped. Any other difference is recorded as an `external` turn.
+
+Turn ids sort in the order the turns began, even if the clock goes back.
 
 ## Memo
 

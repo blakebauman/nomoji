@@ -3,6 +3,7 @@
 #![allow(clippy::disallowed_methods)]
 
 mod actor;
+mod base;
 mod record;
 mod session;
 mod state;

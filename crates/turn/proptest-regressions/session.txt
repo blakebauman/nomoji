@@ -1,0 +1,12 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 4b1cbcf9d3c7af3a8cdeddcb5dce17ad517fa34b3e6981a52319c12c807b6ea3 # shrinks to steps = [OutsideWrite(0, 2), Sync, Crash, Edit(0, 0), OutsideWrite(1, 1), OutsideWrite(1, 2), OutsideWrite(2, 0), Create(0, 0), Edit(1, 2), CrashSaving(1, 0, false), CrashSaving(3, 2, true), Move(2, 0), OutsideWrite(1, 2), Edit(1, 1), Edit(3, 0), Create(2, 0)]
+cc 50fb8ca22e350c0bd1b1782aeed499ea4a398c6533fd09c068c0a466db6f0de9 # shrinks to steps = [Create(0, 0), OutsideDelete(0), Create(0, 0)]
+cc c3e05c9b1c471106687b651db59a9092d51a2f561d8654b67a541868481ece9e # shrinks to steps = [OutsideWrite(0, 0), Create(1, 0), Edit(0, 1), CrashSaving(1, 0, false)]
+cc 5dbd87ca84541c7c3d1dfdf89aef2002967c990c82dfb4484990f746b733da7f # shrinks to steps = [Edit(1, 1), Create(2, 2), Sync, Sync, Edit(2, 1), Edit(1, 1), OutsideWrite(3, 1), CrashSaving(2, 1, true), OutsideWrite(2, 0), Edit(1, 2)]
+cc 17b16cd386a6115bca14dbaf5e03091f6f7ae188b1f9f33bfb8044b12f8ec48f # shrinks to steps = [Create(1, 2), Create(2, 0), Edit(2, 2), OutsideMove(2, 2), OutsideWrite(1, 2), OutsideDelete(1), CrashSaving(0, 2, false), OutsideWrite(1, 1), Crash, Crash, Edit(2, 2), Crash, Idle, Edit(1, 0), CrashSaving(2, 0, false), Edit(0, 2)]
+cc d27b8a1beb7979e2b5c9606915cffadd219bb3c48abe4ca18cdf88d2c97e3c4a # shrinks to steps = [OutsideWrite(1, 2), Edit(1, 0), OutsideWrite(2, 0), Sync, OutsideDelete(1), Crash]

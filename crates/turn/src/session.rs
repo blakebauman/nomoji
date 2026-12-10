@@ -1,12 +1,16 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::io;
 use std::path::Path;
 
 use jiff::{SignedDuration, ZonedDateTime};
 use nomoji_vault::{ContentHash, EntryKind, Vault, VaultError, VaultPath};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use ulid::Ulid;
 
-use crate::record::format_time;
+use crate::base::Base;
+use crate::record::{FileVersion, format_time};
 use crate::{Actor, Change, InvalidTransition, TurnRecord, TurnState};
 
 /// How long after the last edit a human turn ends.
@@ -14,6 +18,8 @@ pub const IDLE_TIMEOUT: SignedDuration = SignedDuration::from_mins(2);
 
 #[derive(Debug, Error)]
 pub enum SessionError {
+    #[error("this vault is already open in another NOMOJI window")]
+    AlreadyOpen,
     #[error("{path} is being edited by {holder}")]
     LeaseHeld { path: VaultPath, holder: Actor },
     #[error("{0} is not open for editing")]
@@ -44,7 +50,20 @@ pub struct Session {
     clock: Clock,
     leases: HashMap<String, Actor>,
     editing: Option<HumanTurn>,
+    base: Base,
+    _lock: File,
 }
+
+/// The turn being written, saved before it changes any file. If NOMOJI stops part-way, the next
+/// open uses this to work out which changes happened.
+#[derive(Serialize, Deserialize)]
+struct Journal {
+    record: TurnRecord,
+    /// The record before its latest change.
+    previous: Option<TurnRecord>,
+}
+
+const JOURNAL: &str = "journal.json";
 
 /// A human's turn on one note.
 struct HumanTurn {
@@ -61,13 +80,23 @@ impl Session {
     }
 
     fn with_clock(root: &Path, clock: Clock) -> Result<Self, SessionError> {
-        Ok(Self {
-            vault: Vault::open(root)?,
+        let vault = Vault::open(root)?;
+        let lock = vault.lock()?.ok_or(SessionError::AlreadyOpen)?;
+        let base = Base::load(&vault)?;
+        let mut session = Self {
+            vault,
             human: Actor::Human("local".to_owned()),
             clock,
             leases: HashMap::new(),
             editing: None,
-        })
+            base,
+            _lock: lock,
+        };
+        session.recover()?;
+        session.sync()?;
+        // Keep the file times it learned, so the next open need not read every file.
+        session.base.save(&session.vault)?;
+        Ok(session)
     }
 
     pub fn vault(&self) -> &Vault {
@@ -78,6 +107,9 @@ impl Session {
     pub fn open_note(&mut self, path: &VaultPath) -> Result<Note, SessionError> {
         let bytes = self.vault.read(path)?;
         let hash = ContentHash::of(&bytes);
+        if !self.base.matches(path, hash) {
+            self.sync()?;
+        }
         let content = String::from_utf8(bytes).map_err(|_| SessionError::NotText(path.clone()))?;
         self.acquire_lease(path, &self.human.clone())?;
         Ok(Note { content, hash })
@@ -118,23 +150,28 @@ impl Session {
         if hash == expected {
             return Ok(hash);
         }
+        // The caller has seen an outside edit that is not recorded yet.
+        if !self.base.matches(path, expected) {
+            self.sync()?;
+        }
 
         let now = (self.clock)();
         let previous = self.editing.as_ref().map(|turn| turn.record.clone());
         let (mut record, original) = match &self.editing {
             Some(turn) => (turn.record.clone(), turn.original.clone()),
-            None => (TurnRecord::start(self.human.clone(), &now), before),
+            None => (self.start_turn(self.human.clone()), before),
         };
         record.set_change(Change::modified(path, &original, after));
-        self.store(&record)?;
+        self.begin(&record, previous.as_ref())?;
         if let Err(error) = self.vault.replace(path, after, expected) {
             // Report the failed save even if this fails too. Opening the vault repairs the record.
             let _ = match previous {
-                Some(previous) => self.store(&previous),
+                Some(previous) => self.begin(&previous, None),
                 None => self.discard(&record),
             };
             return Err(error.into());
         }
+        self.base.put(&self.vault, path, after);
         self.editing = Some(HumanTurn { path: path.clone(), record, original, last_edit: now });
         Ok(hash)
     }
@@ -164,8 +201,13 @@ impl Session {
 
     /// Creates a note, as a turn of its own.
     pub fn create_note(&mut self, path: &VaultPath, content: &str) -> Result<(), SessionError> {
+        self.sync()?;
         let bytes = content.as_bytes();
-        self.single_turn(vec![Change::created(path, bytes)], |vault| vault.create(path, bytes))
+        self.single_turn(vec![Change::created(path, bytes)], |vault, base| {
+            vault.create(path, bytes)?;
+            base.put(vault, path, bytes);
+            Ok(())
+        })
     }
 
     /// Creates a folder. Folders are not files, so this is not a turn.
@@ -175,6 +217,7 @@ impl Session {
 
     /// Moves a note or a folder, as a turn of its own. The human's leases move with it.
     pub fn move_entry(&mut self, from: &VaultPath, to: &VaultPath) -> Result<(), SessionError> {
+        self.sync()?;
         let entries = self.vault.scan()?.entries;
         let mut moves = Vec::new();
         for entry in entries.into_iter().filter(|entry| entry.kind == EntryKind::File) {
@@ -190,9 +233,14 @@ impl Session {
         }
         let mut changes = Vec::new();
         for (source, target) in &moves {
-            changes.push(Change::renamed(source, target, &self.vault.read(source)?));
+            let version = FileVersion::of(&self.vault.read(source)?);
+            changes.push(Change::renamed(source, target, version));
         }
-        self.single_turn(changes, |vault| vault.rename(from, to))?;
+        self.single_turn(changes, |vault, base| {
+            vault.rename(from, to)?;
+            moves.iter().for_each(|(source, target)| base.rename(source, target));
+            Ok(())
+        })?;
         for (source, target) in &moves {
             if let Some(holder) = self.leases.remove(&lease_key(source)) {
                 self.leases.insert(lease_key(target), holder);
@@ -229,16 +277,16 @@ impl Session {
     fn single_turn(
         &mut self,
         changes: Vec<Change>,
-        write: impl FnOnce(&Vault) -> Result<(), VaultError>,
+        write: impl FnOnce(&Vault, &mut Base) -> Result<(), VaultError>,
     ) -> Result<(), SessionError> {
         self.end_turn()?;
         if changes.is_empty() {
-            return Ok(write(&self.vault)?);
+            return Ok(write(&self.vault, &mut self.base)?);
         }
-        let mut record = TurnRecord::start(self.human.clone(), &(self.clock)());
+        let mut record = self.start_turn(self.human.clone());
         changes.into_iter().for_each(|change| record.set_change(change));
-        self.store(&record)?;
-        if let Err(error) = write(&self.vault) {
+        self.begin(&record, None)?;
+        if let Err(error) = write(&self.vault, &mut self.base) {
             // As in `save_note`.
             let _ = self.discard(&record);
             return Err(error.into());
@@ -246,18 +294,128 @@ impl Session {
         self.complete(&mut record)
     }
 
-    fn complete(&self, record: &mut TurnRecord) -> Result<(), SessionError> {
+    fn start_turn(&mut self, actor: Actor) -> TurnRecord {
+        let last = self.base.last_turn.as_deref().and_then(|id| Ulid::from_string(id).ok());
+        let record = TurnRecord::start(actor, &(self.clock)(), last);
+        self.base.last_turn = Some(record.turn.clone());
+        record
+    }
+
+    /// Records an intended change. Call this before making it.
+    fn begin(
+        &self,
+        record: &TurnRecord,
+        previous: Option<&TurnRecord>,
+    ) -> Result<(), SessionError> {
+        let journal = Journal { record: record.clone(), previous: previous.cloned() };
+        self.vault.write_state(JOURNAL, &serde_json::to_vec(&journal)?)?;
+        self.store(record)
+    }
+
+    fn complete(&mut self, record: &mut TurnRecord) -> Result<(), SessionError> {
         record.state = record.state.transition(TurnState::Completed)?;
         record.completed = Some(format_time(&(self.clock)()));
-        self.store(record)
+        self.store(record)?;
+        // Without the journal, the base is the only proof that these changes were NOMOJI's.
+        self.base.save(&self.vault)?;
+        Ok(self.vault.remove_state(JOURNAL)?)
+    }
+
+    fn discard(&mut self, record: &TurnRecord) -> Result<(), SessionError> {
+        self.vault.remove_state(&record.file_name())?;
+        self.base.save(&self.vault)?;
+        Ok(self.vault.remove_state(JOURNAL)?)
     }
 
     fn store(&self, record: &TurnRecord) -> Result<(), SessionError> {
         Ok(self.vault.write_state(&record.file_name(), &record.to_json()?)?)
     }
 
-    fn discard(&self, record: &TurnRecord) -> Result<(), SessionError> {
-        Ok(self.vault.remove_state(&record.file_name())?)
+    /// Settles a turn that was interrupted the last time this vault was open.
+    fn recover(&mut self) -> Result<(), SessionError> {
+        let Some(json) = self.vault.read_state(JOURNAL)? else { return Ok(()) };
+        // It is written atomically, so damage means it is not ours to interpret. The sync that
+        // follows still records whatever changed.
+        let Ok(Journal { mut record, previous }) = serde_json::from_slice(&json) else {
+            return Ok(self.vault.remove_state(JOURNAL)?);
+        };
+        // ULIDs sort by age, and an outside turn may have been recorded since this one began.
+        self.base.last_turn = self.base.last_turn.take().max(Some(record.turn.clone()));
+        let earlier = previous.map(|previous| previous.changes).unwrap_or_default();
+        let mut happened = Vec::new();
+        for change in std::mem::take(&mut record.changes) {
+            let previous = earlier.iter().find(|other| other.path == change.path);
+            if self.settle(&change)? {
+                happened.push(change);
+            } else if let Some(previous) = previous
+                && self.settle(previous)?
+            {
+                happened.push(previous.clone());
+            } else if self.base.accepted(&self.vault, &change) {
+                // It was written, and another program has changed the file since.
+                self.base.assume(&change);
+                happened.push(change);
+            } else if let Some(previous) = previous {
+                // As above: one save finishes before the next begins.
+                self.base.assume(previous);
+                happened.push(previous.clone());
+            }
+        }
+        record.changes = happened;
+        if record.changes.is_empty() {
+            return self.discard(&record);
+        }
+        record.state = TurnState::Active;
+        self.complete(&mut record)
+    }
+
+    /// Whether an intended change reached the disk. If so, accepts it into the base.
+    fn settle(&mut self, change: &Change) -> Result<bool, SessionError> {
+        let Ok(path) = VaultPath::new(&change.path) else { return Ok(false) };
+        let bytes = match self.vault.read(&path) {
+            Ok(bytes) => bytes,
+            Err(VaultError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(false);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if change.after != Some(FileVersion::of(&bytes)) {
+            return Ok(false);
+        }
+        if let Some(from) = change.from.as_deref().and_then(|from| VaultPath::new(from).ok()) {
+            self.base.rename(&from, &path);
+        }
+        self.base.put(&self.vault, &path, &bytes);
+        Ok(true)
+    }
+
+    /// Records changes other programs have made. Returns the paths that changed.
+    pub fn sync(&mut self) -> Result<Vec<VaultPath>, SessionError> {
+        let changes = self.base.detect(&self.vault)?;
+        if changes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let touched: HashSet<VaultPath> = changes
+            .iter()
+            .flat_map(|change| change.from.iter().chain([&change.path]))
+            .filter_map(|path| VaultPath::new(path).ok())
+            .collect();
+        // Later edits to that note must start from the outside version, so they need a new turn.
+        if self.editing.as_ref().is_some_and(|turn| touched.contains(&turn.path)) {
+            self.end_turn()?;
+        }
+        let mut record = self.start_turn(Actor::External);
+        for change in &changes {
+            record.set_change(change.clone());
+        }
+        record.state = record.state.transition(TurnState::Completed)?;
+        record.completed = Some(format_time(&(self.clock)()));
+        self.store(&record)?;
+        self.base.accept(&self.vault, &changes);
+        self.base.save(&self.vault)?;
+        let mut touched: Vec<_> = touched.into_iter().collect();
+        touched.sort();
+        Ok(touched)
     }
 }
 
@@ -321,7 +479,50 @@ mod tests {
             fs::read_to_string(self.dir.path().join(path)).unwrap()
         }
 
+        /// The human's turns.
         fn records(&self) -> Vec<TurnRecord> {
+            let all = self.all_records().into_iter();
+            all.filter(|record| record.actor != Actor::External).collect()
+        }
+
+        fn external(&self) -> Vec<TurnRecord> {
+            let all = self.all_records().into_iter();
+            all.filter(|record| record.actor == Actor::External).collect()
+        }
+
+        /// Closes the vault without ending the turn, as a crash would, and opens it again.
+        fn crash(&mut self) {
+            let spare = tempfile::tempdir().unwrap();
+            self.session = Session::open(spare.path()).unwrap();
+            let shared = self.now.clone();
+            let clock: Clock = Box::new(move || shared.lock().unwrap().clone());
+            self.session = Session::with_clock(self.dir.path(), clock).unwrap();
+        }
+
+        /// Stops part-way through saving `text`, before or after the note is written.
+        fn crash_saving(&mut self, name: &str, text: &str, written: bool) {
+            if self.session.editing.as_ref().is_some_and(|turn| turn.path != path(name)) {
+                self.session.end_turn().unwrap();
+            }
+            let before = self.read(name);
+            let editing = self.session.editing.as_ref().filter(|turn| turn.path == path(name));
+            let previous = editing.map(|turn| turn.record.clone());
+            let original =
+                editing.map_or_else(|| before.clone().into_bytes(), |turn| turn.original.clone());
+            let mut record = match &previous {
+                Some(record) => record.clone(),
+                None => self.session.start_turn(Actor::Human("local".into())),
+            };
+            record.set_change(Change::modified(&path(name), &original, text.as_bytes()));
+            self.session.begin(&record, previous.as_ref()).unwrap();
+            if written {
+                let expected = ContentHash::of(before.as_bytes());
+                self.session.vault.replace(&path(name), text.as_bytes(), expected).unwrap();
+            }
+            self.crash();
+        }
+
+        fn all_records(&self) -> Vec<TurnRecord> {
             fn files(dir: PathBuf, found: &mut Vec<TurnRecord>) {
                 for entry in fs::read_dir(dir).into_iter().flatten() {
                     let path = entry.unwrap().path();
@@ -489,5 +690,282 @@ mod tests {
         assert_eq!(record.changes[0].op, Op::Created);
         assert_eq!(record.changes[0].before, None);
         assert_eq!(f.read("a.md"), "one");
+    }
+
+    /// Each change as its operation, path and diff.
+    fn summary(record: &TurnRecord) -> Vec<(Op, &str, Option<&str>)> {
+        let changes = record.changes.iter();
+        changes.map(|c| (c.op, c.path.as_str(), c.diff.as_deref())).collect()
+    }
+
+    #[test]
+    fn opening_a_vault_records_nothing_and_notices_nothing_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.md"), "one").unwrap();
+        let mut session = Session::open(dir.path()).unwrap();
+        let note = session.open_note(&path("a.md")).unwrap();
+        session.save_note(&path("a.md"), "two", note.hash).unwrap();
+        session.create_note(&path("b.md"), "b").unwrap();
+        session.move_entry(&path("b.md"), &path("c.md")).unwrap();
+        assert_eq!(session.sync().unwrap(), []);
+        drop(session);
+        assert_eq!(Session::open(dir.path()).unwrap().sync().unwrap(), []);
+    }
+
+    #[test]
+    fn outside_changes_are_recorded_whether_open_or_closed() {
+        for closed in [false, true] {
+            let mut f = Fixture::new();
+            for name in ["edit.md", "delete.md", "move.md"] {
+                f.write(name, &format!("{name}\n"));
+            }
+            f.session.sync().unwrap();
+            let seeded = f.external().len();
+
+            f.write("edit.md", "changed\n");
+            f.write("new.md", "new\n");
+            fs::remove_file(f.dir.path().join("delete.md")).unwrap();
+            fs::rename(f.dir.path().join("move.md"), f.dir.path().join("moved.md")).unwrap();
+            if closed {
+                f.crash();
+            } else {
+                assert_eq!(f.session.sync().unwrap().len(), 5);
+            }
+
+            let records = f.external();
+            assert_eq!(records.len(), seeded + 1, "closed: {closed}");
+            let record = records.last().unwrap();
+            assert_eq!(record.state, TurnState::Completed);
+            let mut found = summary(record);
+            found.sort_by_key(|change| change.1);
+            assert_eq!(
+                found,
+                [
+                    (Op::Deleted, "delete.md", Some("@@ -1 +0,0 @@\n-delete.md\n")),
+                    (Op::Modified, "edit.md", Some("@@ -1 +1 @@\n-edit.md\n+changed\n")),
+                    (Op::Renamed, "moved.md", Some("")),
+                    (Op::Created, "new.md", Some("@@ -0,0 +1 @@\n+new\n")),
+                ]
+            );
+            assert_eq!(f.session.sync().unwrap(), []);
+        }
+    }
+
+    #[test]
+    fn an_outside_edit_during_a_turn_keeps_both_sides() {
+        let mut f = Fixture::new();
+        f.write("a.md", "one\n");
+        f.edit("a.md", "mine 1\n");
+        f.write("a.md", "theirs\n");
+        let hash = ContentHash::of(b"mine 1\n");
+        assert!(f.session.save_note(&path("a.md"), "mine 2\n", hash).is_err());
+        assert_eq!(f.session.sync().unwrap(), [path("a.md")]);
+        // The human keeps their own version.
+        let hash = ContentHash::of(b"theirs\n");
+        f.session.save_note(&path("a.md"), "mine 2\n", hash).unwrap();
+
+        let records = f.all_records();
+        let diffs: Vec<_> = records.iter().map(|r| r.changes[0].diff.as_deref().unwrap()).collect();
+        assert_eq!(diffs[1], "@@ -1 +1 @@\n-one\n+mine 1\n");
+        assert_eq!(diffs[2], "@@ -1 +1 @@\n-mine 1\n+theirs\n");
+        assert_eq!(diffs[3], "@@ -1 +1 @@\n-theirs\n+mine 2\n");
+    }
+
+    #[test]
+    fn saving_over_an_outside_edit_records_it_even_without_a_sync() {
+        let mut f = Fixture::new();
+        f.write("a.md", "one\n");
+        f.edit("a.md", "mine\n");
+        f.write("a.md", "theirs\n");
+        let hash = ContentHash::of(b"theirs\n");
+        f.session.save_note(&path("a.md"), "mine again\n", hash).unwrap();
+        let external = f.external();
+        let last = external.last().unwrap();
+        assert_eq!(summary(last)[0].2, Some("@@ -1 +1 @@\n-mine\n+theirs\n"));
+    }
+
+    #[test]
+    fn an_interrupted_save_is_recorded_only_if_it_was_written() {
+        for (written, expected) in [(false, "one"), (true, "two")] {
+            let mut f = Fixture::new();
+            f.write("a.md", "one");
+            f.session.sync().unwrap();
+            let external = f.external().len();
+            f.crash_saving("a.md", "two", written);
+            assert_eq!(f.read("a.md"), expected);
+            assert_eq!(f.external().len(), external, "a NOMOJI write was blamed on another app");
+            let states: Vec<_> = f.records().iter().map(|record| record.state).collect();
+            assert_eq!(states, vec![TurnState::Completed; usize::from(written)]);
+        }
+    }
+
+    #[test]
+    fn an_interrupted_second_save_keeps_the_first() {
+        let mut f = Fixture::new();
+        f.write("a.md", "one\n");
+        f.edit("a.md", "two\n");
+        let external = f.external().len();
+        f.crash_saving("a.md", "three\n", false);
+        let [record] = &f.records()[..] else { panic!("expected one turn") };
+        assert_eq!(record.state, TurnState::Completed);
+        assert_eq!(summary(record)[0].2, Some("@@ -1 +1 @@\n-one\n+two\n"));
+        assert_eq!(f.external().len(), external);
+    }
+
+    #[test]
+    fn a_vault_opens_in_one_place_at_a_time() {
+        let f = Fixture::new();
+        assert!(matches!(Session::open(f.dir.path()), Err(SessionError::AlreadyOpen)));
+    }
+
+    #[test]
+    fn losing_the_cache_loses_no_notes() {
+        let mut f = Fixture::new();
+        f.write("a.md", "one");
+        f.edit("a.md", "two");
+        f.session.end_turn().unwrap();
+        fs::remove_dir_all(f.dir.path().join(".nomoji/cache")).unwrap();
+        f.wait(SignedDuration::from_secs(1));
+        f.crash();
+        assert_eq!(f.read("a.md"), "two");
+        f.write("a.md", "three");
+        f.session.sync().unwrap();
+        let external = f.external();
+        let diff = summary(external.last().unwrap())[0].2.unwrap();
+        assert!(diff.contains("-two") && diff.contains("+three"), "{diff}");
+    }
+
+    #[test]
+    fn finished_saves_survive_an_outside_change_and_a_crash() {
+        for delete in [false, true] {
+            let mut f = Fixture::new();
+            f.write("a.md", "one\n");
+            f.edit("a.md", "two\n");
+            f.edit("a.md", "three\n");
+            if delete {
+                fs::remove_file(f.dir.path().join("a.md")).unwrap();
+            } else {
+                f.write("a.md", "theirs\n");
+            }
+            f.crash();
+            let [record] = &f.records()[..] else { panic!("expected one turn") };
+            assert_eq!(summary(record)[0].2, Some("@@ -1 +1 @@\n-one\n+three\n"));
+            let external = f.external();
+            let diff = summary(external.last().unwrap())[0].2.unwrap();
+            assert!(diff.contains("-three\n"), "{diff}");
+        }
+    }
+
+    mod replay {
+        use std::collections::BTreeMap;
+
+        use proptest::prelude::*;
+
+        use super::*;
+
+        #[derive(Debug, Clone)]
+        enum Step {
+            Edit(usize, u8),
+            Create(usize, u8),
+            Move(usize, usize),
+            OutsideWrite(usize, u8),
+            OutsideDelete(usize),
+            OutsideMove(usize, usize),
+            Sync,
+            Idle,
+            Crash,
+            CrashSaving(usize, u8, bool),
+        }
+
+        const NAMES: [&str; 4] = ["a.md", "b.md", "f/a.md", "f/b.md"];
+
+        fn step() -> impl Strategy<Value = Step> {
+            let name = || 0..NAMES.len();
+            let text = || 0..3u8;
+            prop_oneof![
+                4 => (name(), text()).prop_map(|(n, t)| Step::Edit(n, t)),
+                2 => (name(), text()).prop_map(|(n, t)| Step::Create(n, t)),
+                1 => (name(), name()).prop_map(|(a, b)| Step::Move(a, b)),
+                3 => (name(), text()).prop_map(|(n, t)| Step::OutsideWrite(n, t)),
+                1 => name().prop_map(Step::OutsideDelete),
+                1 => (name(), name()).prop_map(|(a, b)| Step::OutsideMove(a, b)),
+                1 => Just(Step::Sync),
+                1 => Just(Step::Idle),
+                1 => Just(Step::Crash),
+                1 => (name(), text(), any::<bool>())
+                    .prop_map(|(n, t, w)| Step::CrashSaving(n, t, w)),
+            ]
+        }
+
+        /// Steps that make no sense in the current state fail, and must leave no trace.
+        fn run(f: &mut Fixture, step: Step) {
+            let file = |f: &Fixture, n: usize| f.dir.path().join(NAMES[n]);
+            match step {
+                Step::Edit(n, t) => {
+                    if let Ok(note) = f.session.open_note(&path(NAMES[n])) {
+                        f.session.save_note(&path(NAMES[n]), &t.to_string(), note.hash).unwrap();
+                    }
+                }
+                Step::Create(n, t) => {
+                    let _ = f.session.create_note(&path(NAMES[n]), &t.to_string());
+                }
+                Step::Move(a, b) => {
+                    let _ = f.session.move_entry(&path(NAMES[a]), &path(NAMES[b]));
+                }
+                Step::OutsideWrite(n, t) => f.write(NAMES[n], &t.to_string()),
+                Step::OutsideDelete(n) => {
+                    let _ = fs::remove_file(file(f, n));
+                }
+                Step::OutsideMove(a, b) => {
+                    let _ = fs::rename(file(f, a), file(f, b));
+                }
+                Step::Sync => {
+                    f.session.sync().unwrap();
+                }
+                Step::Idle => f.wait(IDLE_TIMEOUT),
+                Step::Crash => f.crash(),
+                Step::CrashSaving(n, t, written) => {
+                    f.session.sync().unwrap();
+                    if file(f, n).exists() {
+                        f.crash_saving(NAMES[n], &t.to_string(), written);
+                    }
+                }
+            }
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig { cases: 64, ..ProptestConfig::default() })]
+
+            /// Replaying every change record, in order, arrives at exactly what is on disk.
+            #[test]
+            fn the_records_account_for_every_change(
+                steps in prop::collection::vec(step(), 1..20),
+            ) {
+                let mut f = Fixture::new();
+                for step in steps {
+                    run(&mut f, step);
+                }
+                f.session.sync().unwrap();
+
+                let mut files: BTreeMap<String, FileVersion> = BTreeMap::new();
+                for record in f.all_records() {
+                    for change in record.changes {
+                        let source = change.from.as_ref().unwrap_or(&change.path);
+                        prop_assert_eq!(files.remove(source), change.before);
+                        if let Some(after) = change.after {
+                            prop_assert_eq!(files.insert(change.path, after), None);
+                        }
+                    }
+                }
+                let mut disk = BTreeMap::new();
+                for entry in f.session.vault.scan().unwrap().entries {
+                    if entry.kind == EntryKind::File {
+                        let bytes = f.session.vault.read(&entry.path).unwrap();
+                        disk.insert(entry.path.to_string(), FileVersion::of(&bytes));
+                    }
+                }
+                prop_assert_eq!(files, disk);
+            }
+        }
     }
 }
