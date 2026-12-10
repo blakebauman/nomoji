@@ -646,12 +646,15 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let (second, third) = (wait(&mut f, "x/a.md"), wait(&mut f, "x/*"));
-        // Does not overlap the turn that is active, but must not jump the queue.
-        assert!(f.session.request_turn(request("d", "x/a.md"), false).is_err());
         f.session.abandon_turn(&first, "Changed my mind.").unwrap();
         let Some(Grant::Granted(turn)) = f.session.poll_turn(second).unwrap() else { panic!() };
         assert_eq!(f.session.poll_turn(second).unwrap(), None);
         assert_eq!(f.session.poll_turn(third).unwrap(), Some(Grant::Waiting(third)));
+        // These overlap no turn that is active, but must not jump the queue.
+        assert!(f.session.request_turn(request("d", "x/b.md"), false).is_err());
+        let fourth = wait(&mut f, "x/b.md");
+        assert_eq!(f.session.poll_turn(fourth).unwrap(), Some(Grant::Waiting(fourth)));
+        f.session.cancel_request(fourth).unwrap();
         f.session.cancel_request(third).unwrap();
         f.session.abandon_turn(&turn, "").unwrap();
         assert_eq!(f.session.poll_turn(third).unwrap(), None);
