@@ -1,10 +1,28 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import PluginSettings from "../../plugin-host/PluginSettings.svelte";
+  import Shown from "../../plugin-host/Shown.svelte";
   import type { Workspace } from "../../workspace/workspace.svelte";
 
   const { workspace }: { workspace: Workspace } = $props();
   const { settings } = $derived(workspace);
   const values = $derived(settings.values);
   let heading: HTMLElement;
+  let list = $state<HTMLElement>();
+  const tabs = $derived(workspace.plugins.tabs.all);
+  /** The plugin's tab that is shown, unless it is the app's own. */
+  let chosen = $state<string | null>(null);
+  const tab = $derived(tabs.find(({ key }) => key === chosen) ?? null);
+
+  async function turnTabs(event: KeyboardEvent) {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const keys = [null, ...tabs.map(({ key }) => key)];
+    chosen = keys[(keys.indexOf(tab?.key ?? null) + step + keys.length) % keys.length] ?? null;
+    await tick();
+    list?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+  }
 
   const THEMES = [
     { id: "system", name: "As the computer is set" },
@@ -41,7 +59,29 @@
       </svg>
     </button>
   </header>
-  <div class="body">
+  {#if tabs.length}
+    <div class="tabs" role="tablist" aria-label="Settings" tabindex="-1" bind:this={list} onkeydown={turnTabs}>
+      {#each [null, ...tabs] as each (each?.key ?? "")}
+        <button
+          role="tab"
+          id="settings-tab-{each?.key ?? 'app'}"
+          aria-selected={each === tab}
+          aria-controls="settings-body"
+          tabindex={each === tab ? 0 : -1}
+          onclick={() => (chosen = each?.key ?? null)}
+        >{each?.item.name ?? "NOMOJI"}</button>
+      {/each}
+    </div>
+  {/if}
+  <div
+    class="body"
+    id="settings-body"
+    role={tabs.length ? "tabpanel" : undefined}
+    aria-labelledby={tabs.length ? `settings-tab-${tab?.key ?? "app"}` : undefined}
+  >
+    {#if tab}
+      <Shown show={tab.item.show} />
+    {:else}
     <label>
       Theme
       <select value={values.theme} onchange={(event) => {
@@ -81,6 +121,9 @@
         <button class="button" onclick={() => settings.loadSnippets()}>Read them again</button>
       {/if}
     </fieldset>
+
+    <PluginSettings plugins={workspace.plugins} />
+    {/if}
   </div>
 </section>
 
@@ -111,6 +154,33 @@
 
   h2:focus {
     outline: none;
+  }
+
+  .tabs {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 6px 18px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .tabs button {
+    padding: 3px 8px;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--muted);
+    font: inherit;
+  }
+
+  .tabs button:hover {
+    background: var(--hover);
+  }
+
+  .tabs [aria-selected="true"] {
+    background: var(--selected);
+    color: var(--ink);
   }
 
   .body {

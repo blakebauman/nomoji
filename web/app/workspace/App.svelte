@@ -2,6 +2,7 @@
   import MoveNote from "../features/explorer/MoveNote.svelte";
   import Palette from "../features/palette/Palette.svelte";
   import QuickSwitcher from "../features/quick-switcher/QuickSwitcher.svelte";
+  import StatusBar from "../plugin-host/StatusBar.svelte";
   import Sidebar from "../features/sidebar/Sidebar.svelte";
   import Details from "./Details.svelte";
   import LinkPrompt from "./LinkPrompt.svelte";
@@ -77,6 +78,24 @@
   });
 
   $effect(() => {
+    const { plugins } = workspace;
+    if (!showing) return;
+    return workspace.commands.register(
+      plugins.commands.all.map(({ plugin, item }) => ({
+        ...item,
+        id: `plugin:${plugin}:${item.id}`,
+        name: `${plugins.nameOf(plugin)}: ${item.name}`,
+        added: true,
+      })),
+    );
+  });
+
+  $effect(() => {
+    void workspace.plugins.tools.all;
+    if (workspace.vault) workspace.plugins.offerTools();
+  });
+
+  $effect(() => {
     void workspace.arrangement;
     workspace.saveLayoutSoon();
   });
@@ -119,6 +138,7 @@
     {#if workspace.details}
       <Details {workspace} />
     {/if}
+    <StatusBar plugins={workspace.plugins} />
   </div>
   <QuickSwitcher bind:this={switcher} {workspace} />
   <Palette bind:this={palette} {workspace} />
@@ -150,7 +170,7 @@
   .workspace {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
     height: 100%;
   }
 

@@ -8,9 +8,11 @@ use std::sync::{Arc, Mutex};
 use nomoji_agents::{AgentConfig, Provider, Runs, Server, Toolbox, host, load, save};
 use nomoji_bindings::{AgentInfo, AgentSettings, ConnectionInfo, IpcError, RunInfo};
 use nomoji_turn::Actor;
+use serde_json::Value;
 
 use crate::commands::plain;
 use crate::keys::Keys;
+use crate::plugins::Tools;
 use crate::settings::{self, Settings, SettingsFile};
 use crate::workspace::{AgentAccess, Workspace, lock};
 
@@ -18,6 +20,7 @@ pub struct Agents {
     settings: SettingsFile,
     keys: Keys,
     current: Mutex<Option<Current>>,
+    plugins: Arc<Tools>,
     on_change: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -41,12 +44,14 @@ impl Agents {
     pub fn new(
         folder: Option<PathBuf>,
         keychain: bool,
+        plugins: Arc<Tools>,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         Self {
             settings: SettingsFile::new(folder),
             keys: Keys::new(keychain),
             current: Mutex::default(),
+            plugins,
             on_change: Arc::new(on_change),
         }
     }
@@ -60,8 +65,11 @@ impl Agents {
         {
             return;
         }
+        // They belong to the vault that was open.
+        self.plugins.set(Vec::new());
         *current = access.map(|access| {
-            let toolbox = Arc::new(Toolbox::new(access.clone()));
+            let toolbox = Toolbox::new(access.clone()).with_plugins(self.plugins.clone());
+            let toolbox = Arc::new(toolbox);
             let on_change = self.on_change.clone();
             let runs = Arc::new(Runs::new(toolbox.clone(), move || on_change()));
             let mut current =
@@ -279,6 +287,12 @@ impl Agents {
         Ok(self.runs()?.stop_agent(id)?)
     }
 
+    /// Uses a tool as an agent.
+    pub fn call(&self, agent: &str, tool: &str, arguments: &Value) -> Result<Value, IpcError> {
+        let toolbox = self.with(|current| Ok(current.toolbox.clone()))?;
+        toolbox.call(agent, tool, arguments).map_err(other)
+    }
+
     pub fn list_runs(&self) -> Result<Vec<RunInfo>, IpcError> {
         Ok(self.runs()?.list().into_iter().map(Into::into).collect())
     }
@@ -330,10 +344,14 @@ mod tests {
     use std::fs;
 
     use nomoji_bindings::{ModelSettings, ProviderSettings};
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::*;
     use crate::workspace::Events;
+
+    fn tools() -> Arc<Tools> {
+        Arc::new(Tools::new(|_| {}))
+    }
 
     fn workspace() -> Workspace {
         let events = Events {
@@ -385,7 +403,7 @@ mod tests {
         fs::write(vault.path().join("a.md"), "").unwrap();
         fs::write(second.path().join("b.md"), "").unwrap();
         let (workspace, agents) =
-            (workspace(), Agents::new(Some(config.path().into()), false, || {}));
+            (workspace(), Agents::new(Some(config.path().into()), false, tools(), || {}));
         let list = |id: &str| notes(config.path(), vault.path(), id);
         workspace.open(vault.path(), true).unwrap();
         agents.follow(&workspace);
@@ -435,7 +453,7 @@ mod tests {
     #[test]
     fn a_key_is_only_for_the_address_it_was_given_for() {
         let vault = tempfile::tempdir().unwrap();
-        let (workspace, agents) = (workspace(), Agents::new(None, false, || {}));
+        let (workspace, agents) = (workspace(), Agents::new(None, false, tools(), || {}));
         workspace.open(vault.path(), true).unwrap();
         agents.follow(&workspace);
         let with = |url: &str| AgentSettings {

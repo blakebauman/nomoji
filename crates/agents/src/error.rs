@@ -34,6 +34,8 @@ pub enum ToolError {
     TextNotUnique(String),
     #[error("no link in {from} can lead to {to}")]
     CannotLink { from: VaultPath, to: VaultPath },
+    #[error("the plugin failed: {0}")]
+    Plugin(String),
     #[error("searching failed: {0}")]
     Index(String),
     #[error(transparent)]
@@ -58,6 +60,7 @@ impl ToolError {
             Self::TextNotFound(_) => "textNotFound",
             Self::TextNotUnique(_) => "textNotUnique",
             Self::CannotLink { .. } => "cannotLink",
+            Self::Plugin(_) => "pluginFailed",
             Self::Index(_) | Self::Config(_) => "other",
             Self::Session(error) => match error {
                 SessionError::LeaseHeld { .. } => "leaseHeld",

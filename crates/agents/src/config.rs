@@ -63,6 +63,8 @@ pub struct Permissions {
     pub write: Vec<String>,
     pub approve: Approve,
     pub limits: Limits,
+    /// Whether it may use the tools that plugins add.
+    pub plugin_tools: bool,
 }
 
 impl Default for Permissions {
@@ -72,6 +74,7 @@ impl Default for Permissions {
             write: Vec::new(),
             approve: Approve::default(),
             limits: Limits::default(),
+            plugin_tools: false,
         }
     }
 }

@@ -73,7 +73,7 @@ impl SettingsFile {
 }
 
 /// Only the user can read the file.
-fn write(path: &Path, json: &[u8]) -> io::Result<()> {
+pub fn write(path: &Path, json: &[u8]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }

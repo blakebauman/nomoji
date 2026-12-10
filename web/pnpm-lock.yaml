@@ -26,6 +26,9 @@ importers:
       '@nomoji/ipc':
         specifier: workspace:*
         version: link:../ipc
+      '@nomoji/plugin-api':
+        specifier: workspace:*
+        version: link:../plugin-api
       '@tauri-apps/api':
         specifier: ^2.13.0
         version: 2.13.0

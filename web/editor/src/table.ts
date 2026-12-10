@@ -3,7 +3,7 @@ import { type EditorView, WidgetType } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import { linkOf } from "./links";
 import { syntax } from "./syntax";
-import { drawMath, editAt, linkElement } from "./widgets";
+import { drawMath, drawn, editAt, linkElement } from "./widgets";
 
 const { parser } = markdown({ base: markdownLanguage, extensions: syntax }).language;
 
@@ -149,6 +149,7 @@ export class TableWidget extends WidgetType {
       const at = cell instanceof HTMLElement ? Number(cell.dataset.at) : 0;
       editAt(view, view.posAtDOM(element) + at);
     });
+    drawn(element, "table", view);
     return element;
   }
 }

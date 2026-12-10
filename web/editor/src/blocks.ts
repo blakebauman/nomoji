@@ -12,19 +12,19 @@ import { highlights } from "./highlights";
 import { context, MAX_DEPTH } from "./host";
 import { linkOf } from "./links";
 import { TableWidget } from "./table";
-import { EmbedWidget, MathWidget } from "./widgets";
+import { CodeWidget, EmbedWidget, MathWidget } from "./widgets";
 
 /** Something that shows as a widget unless the cursor is in it. */
 interface Block {
   /** The start of its first line and the end of its last. */
   from: number;
   to: number;
-  widget: (marked: boolean) => TableWidget | MathWidget | EmbedWidget;
+  widget: (marked: boolean) => TableWidget | MathWidget | EmbedWidget | CodeWidget;
 }
 
 /** Looks again at what embeds show. */
 export const refreshEmbeds = StateEffect.define<null>();
-const focusChanged = StateEffect.define<boolean>();
+export const focusChanged = StateEffect.define<boolean>();
 
 function findBlocks(state: EditorState, version: number): Block[] {
   const { doc } = state;
@@ -47,6 +47,17 @@ function findBlocks(state: EditorState, version: number): Block[] {
       if (!open || !close) continue;
       const source = read(open.to, close.from).trim();
       add((marked) => new MathWidget(source, true, marked));
+    } else if (name === "FencedCode") {
+      const info = cursor.node.getChild("CodeInfo");
+      const [, close] = cursor.node.getChildren("CodeMark");
+      // One that is still being written has no end.
+      if (!info || !close) continue;
+      const language = read(info.from, info.to).split(/\s/)[0] ?? "";
+      const draw = state.facet(context)?.host.codeBlock(language.toLowerCase());
+      if (!draw) continue;
+      const first = doc.lineAt(info.to).to + 1;
+      const source = read(first, Math.max(first, doc.lineAt(close.from).from - 1));
+      add((marked) => new CodeWidget(source, draw, marked));
     } else if (name === "Paragraph" && read(start, start + 2).startsWith("![")) {
       const embed = cursor.node.firstChild;
       if (embed?.from !== start || embed.to !== end || nested >= MAX_DEPTH) continue;

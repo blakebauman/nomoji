@@ -6,6 +6,7 @@
   import Timeline from "../turn-timeline/Timeline.svelte";
   import Explorer from "../explorer/Explorer.svelte";
   import Search from "../search/Search.svelte";
+  import Shown from "../../plugin-host/Shown.svelte";
   import Tags from "../tags/Tags.svelte";
 
   const { workspace }: { workspace: Workspace } = $props();
@@ -19,19 +20,33 @@
     { id: "agents", name: "Agents", icon: "M3 6.5h10v7H3zM8 6.5V3M6.5 2.5h3M6 9.5v1M10 9.5v1" },
   ] as const;
   type Pane = (typeof PANES)[number]["id"];
+  interface Tab {
+    id: string;
+    name: string;
+    icon: string;
+  }
 
-  const counts = $derived<Partial<Record<Pane, number>>>({
+  const { plugins } = $derived(workspace);
+  const added = $derived(plugins.views.all);
+  const tabs = $derived<Tab[]>([
+    ...PANES,
+    ...added.map(({ key, item: { name, icon } }) => ({ id: key, name, icon })),
+  ]);
+
+  const counts = $derived<Record<string, number>>({
     review: workspace.unreviewed.length,
     agents: workspace.agents.approvals.length,
   });
-  let pane = $state<Pane>("files");
+  let wanted = $state<string>("files");
+  // A plugin's view can go away.
+  const pane = $derived(tabs.some(({ id }) => id === wanted) ? wanted : "files");
   let explorer = $state<Explorer>();
   let search = $state<Search>();
   let list: HTMLElement;
 
-  async function show(next: Pane) {
+  async function show(next: string) {
     workspace.sidebar = true;
-    pane = next;
+    wanted = next;
     await tick();
   }
 
@@ -41,7 +56,7 @@
   }
 
   /** Shows a pane and takes the keyboard there. */
-  async function goTo(next: Pane) {
+  async function goTo(next: string) {
     await show(next);
     if (next === "files") explorer?.focusTree();
     else list.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
@@ -82,6 +97,16 @@
         name: `Agent: ${name}`,
         run: () => workspace.showAgent(id),
       })),
+      ...added.map(({ key, plugin, item }) => ({
+        id: `sidebar.${key}`,
+        name: `${plugins.nameOf(plugin)}: Show ${item.name}`,
+        run: () => goTo(key),
+      })),
+      ...plugins.ribbon.all.map(({ key, plugin, item }) => ({
+        id: `ribbon.${key}`,
+        name: `${plugins.nameOf(plugin)}: ${item.name}`,
+        run: () => item.run(),
+      })),
     ]);
   });
 
@@ -89,16 +114,17 @@
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
     if (!step) return;
     event.preventDefault();
-    const at = PANES.findIndex(({ id }) => id === pane);
-    pane = PANES[(at + step + PANES.length) % PANES.length]?.id ?? pane;
+    const at = tabs.findIndex(({ id }) => id === pane);
+    wanted = tabs[(at + step + tabs.length) % tabs.length]?.id ?? pane;
     await tick();
     list.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
   }
 </script>
 
 <div class="sidebar" hidden={!workspace.sidebar}>
+  <div class="ribbon">
   <div class="panes" role="tablist" aria-label="Sidebar" tabindex="-1" bind:this={list} onkeydown={keydown}>
-    {#each PANES as { id, name, icon } (id)}
+    {#each tabs as { id, name, icon } (id)}
       {@const count = counts[id] ?? 0}
       <button
         class="icon-button"
@@ -109,7 +135,7 @@
         aria-label={count ? `${name}, ${count} waiting` : name}
         title={name}
         tabindex={id === pane ? 0 : -1}
-        onclick={() => (id === "search" ? showSearch() : (pane = id))}
+        onclick={() => (id === "search" ? showSearch() : (wanted = id))}
       >
         <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
           <path d={icon} />
@@ -117,6 +143,14 @@
         {#if count}<span class="count" aria-hidden="true">{count > 99 ? "99+" : count}</span>{/if}
       </button>
     {/each}
+  </div>
+  {#each plugins.ribbon.all as { key, item } (key)}
+    <button class="icon-button" aria-label={item.name} title={item.name} onclick={() => item.run()}>
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+        <path d={item.icon} />
+      </svg>
+    </button>
+  {/each}
   </div>
   <div class="pane" role="tabpanel" id="pane-files" aria-labelledby="pane-tab-files" hidden={pane !== "files"}>
     <Explorer bind:this={explorer} {workspace} />
@@ -140,6 +174,13 @@
   <div class="pane list" role="tabpanel" id="pane-agents" aria-labelledby="pane-tab-agents" hidden={pane !== "agents"}>
     <AgentList {workspace} />
   </div>
+  {#each added as { key, item } (key)}
+    <div class="pane list" role="tabpanel" id="pane-{key}" aria-labelledby="pane-tab-{key}" hidden={pane !== key}>
+      {#if pane === key}
+        <Shown show={item.show} />
+      {/if}
+    </div>
+  {/each}
 </div>
 
 <style>
@@ -156,14 +197,21 @@
     display: none;
   }
 
-  .panes {
+  .ribbon {
     display: flex;
     flex: none;
+    flex-wrap: wrap;
     align-items: center;
     gap: 2px;
-    height: 38px;
+    min-height: 38px;
     padding: 0 6px;
     border-bottom: 1px solid var(--line);
+  }
+
+  .panes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
   }
 
   .panes [aria-selected="true"] {

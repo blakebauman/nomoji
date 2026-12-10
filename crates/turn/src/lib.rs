@@ -28,5 +28,5 @@ pub use record::{Change, FORMAT, FileVersion, Op, RecordError, TurnRecord};
 pub use revert::{Conflict, Resolution, RevertFile, RevertPlan, RevertStep};
 pub use review::Highlight;
 pub use scope::Glob;
-pub use session::{Edit, IDLE_TIMEOUT, Note, Progress, Session, SessionError, Trash};
+pub use session::{Edit, IDLE_TIMEOUT, Note, PluginFiles, Progress, Session, SessionError, Trash};
 pub use state::{InvalidTransition, TurnState};

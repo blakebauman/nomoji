@@ -30,6 +30,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         large_folder: 20,
         config_folder: |_| std::env::var_os("NOMOJI_E2E_CONFIG").map(Into::into),
         keychain: false,
+        plugin_origin: Some("http://localhost:1420/plugin".to_owned()),
     };
     let app = nomoji_desktop::build(mock_builder(), mock_context(noop_assets()), system)?;
     let webview = WebviewWindowBuilder::new(&app, "main", Default::default()).build()?;
@@ -40,6 +41,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "index-changed",
         "history-changed",
         "agents-changed",
+        "plugin-called",
     ] {
         app.listen_any(name, move |event| {
             let payload = serde_json::from_str(event.payload()).unwrap_or(Value::Null);
@@ -50,6 +52,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let url = if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" };
     for line in io::stdin().lock().lines() {
         let Request { id, cmd, args } = serde_json::from_str(&line?)?;
+        // As a request to `plugin:` would.
+        if cmd == "plugin-file" {
+            let path = args["path"].as_str().unwrap_or_default();
+            let text = nomoji_desktop::plugin_file(app.handle(), path)
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+            send(&json!({ "id": id, "ok": text }));
+            continue;
+        }
         let request = InvokeRequest {
             cmd,
             callback: CallbackFn(0),

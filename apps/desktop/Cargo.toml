@@ -13,6 +13,7 @@ name = "nomoji_desktop"
 base64 = "0.22"
 dirs = "7"
 getrandom = "0.4"
+jiff = "1"
 keyring = "4.2"
 nomoji-agents.workspace = true
 nomoji-bindings.workspace = true

@@ -365,7 +365,7 @@ impl Vault {
                 let name = format!("{folder}/{name}");
                 if child.file_type()?.is_dir() {
                     folders.push(name);
-                } else {
+                } else if child.file_type()?.is_file() {
                     found.push(name);
                 }
             }

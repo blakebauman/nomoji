@@ -7,21 +7,24 @@ mod indexer;
 mod keys;
 #[cfg(target_os = "macos")]
 mod menu;
+mod plugins;
 mod recent;
 mod settings;
 mod workspace;
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use agents::Agents;
 use nomoji_turn::Trash;
+use plugins::{Plugins, Tools};
 use recent::Recent;
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{App, AppHandle, Context, Manager, RunEvent, Runtime};
+use tauri::http::{HeaderValue, Response, StatusCode};
+use tauri::{App, AppHandle, Context, Manager, RunEvent, Runtime, Url};
 use tauri_plugin_dialog::DialogExt;
 use tauri_specta::{Builder, ErrorHandlingMode, Event, collect_commands, collect_events};
 use workspace::{Events, Workspace};
@@ -57,6 +60,17 @@ pub struct HistoryChanged {}
 /// Agents, or what they are doing, may have changed.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct AgentsChanged {}
+
+/// An agent has called a plugin's tool, and waits for `finish_plugin_call`.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct PluginCalled {
+    pub call: u32,
+    /// The agent's id.
+    pub agent: String,
+    pub tool: String,
+    /// JSON.
+    pub arguments: String,
+}
 
 /// New vaults with more files and folders than this need the user's confirmation.
 const LARGE_FOLDER: usize = 10_000;
@@ -121,6 +135,17 @@ pub fn ipc<R: Runtime>() -> Builder<R> {
             commands::approvals,
             commands::approve,
             commands::deny,
+            plugins::plugins,
+            plugins::allow_plugin,
+            plugins::plugin_data,
+            plugins::save_plugin_data,
+            plugins::read_note,
+            plugins::begin_plugin_turn,
+            plugins::write_as_plugin,
+            plugins::end_plugin_turn,
+            plugins::set_plugin_tools,
+            plugins::finish_plugin_call,
+            plugins::call_tool_as_agent,
         ])
         .events(collect_events![
             VaultChanged,
@@ -128,7 +153,8 @@ pub fn ipc<R: Runtime>() -> Builder<R> {
             OpenProgress,
             IndexChanged,
             HistoryChanged,
-            AgentsChanged
+            AgentsChanged,
+            PluginCalled
         ])
 }
 
@@ -143,6 +169,40 @@ pub struct System<R: Runtime> {
     pub config_folder: fn(&AppHandle<R>) -> Option<PathBuf>,
     /// Whether to keep keys in the keychain.
     pub keychain: bool,
+    /// Where plugins' files are served. `None` is under `plugin:`.
+    pub plugin_origin: Option<String>,
+}
+
+/// A file of a plugin that the user has allowed.
+pub fn plugin_file<R: Runtime>(app: &AppHandle<R>, path: &str) -> Option<Vec<u8>> {
+    app.state::<Plugins>().file(path)
+}
+
+fn serve_plugin<R: Runtime>(app: &AppHandle<R>, path: &str) -> Response<Vec<u8>> {
+    let (status, body) = match plugin_file(app, path) {
+        Some(bytes) => (200, bytes),
+        None => (404, Vec::new()),
+    };
+    let mut response = Response::new(body);
+    *response.status_mut() = StatusCode::from_u16(status).unwrap_or_default();
+    let headers = response.headers_mut();
+    headers.insert("Content-Type", HeaderValue::from_static(plugins::media(path)));
+    // Modules from another address need this. Only the app's own window can ask.
+    headers.insert("Access-Control-Allow-Origin", HeaderValue::from_static("*"));
+    response
+}
+
+/// Whether the window may show an address: only the app. A link, or a plugin, could lead elsewhere,
+/// and take what is in notes along.
+fn may_show(url: &Url) -> bool {
+    match url.scheme() {
+        "tauri" => true,
+        "http" | "https" if url.host_str() == Some("tauri.localhost") => true,
+        "http" => {
+            tauri::is_dev() && url.host_str() == Some("localhost") && url.port() == Some(1420)
+        }
+        _ => false,
+    }
 }
 
 /// Builds the app on any Tauri runtime, so that tests can use one without a window.
@@ -152,7 +212,16 @@ pub fn build<R: Runtime>(
     system: System<R>,
 ) -> tauri::Result<App<R>> {
     let ipc = ipc();
-    let app = app.invoke_handler(ipc.invoke_handler()).build(context)?;
+    let navigation = tauri::plugin::Builder::<R>::new("navigation")
+        .on_navigation(|_, url| may_show(url))
+        .build();
+    let app = app
+        .invoke_handler(ipc.invoke_handler())
+        .register_uri_scheme_protocol("plugin", |context, request| {
+            serve_plugin(context.app_handle(), request.uri().path())
+        })
+        .plugin(navigation)
+        .build(context)?;
     ipc.mount_events(&app);
     let handle = app.handle();
     let [picker, changed, failed, progress, indexed, history] = [(); 6].map(|()| handle.clone());
@@ -181,7 +250,14 @@ pub fn build<R: Runtime>(
     app.manage(Recent::new(folder.clone()));
     let handle = app.handle().clone();
     let on_change = move || drop(AgentsChanged {}.emit(&handle));
-    app.manage(Agents::new(folder, system.keychain, on_change));
+    let handle = app.handle().clone();
+    let tools = Arc::new(Tools::new(move |called: PluginCalled| drop(called.emit(&handle))));
+    app.manage(tools.clone());
+    // Windows has no other way to write it.
+    let usual = if cfg!(windows) { "http://plugin.localhost" } else { "plugin://localhost" };
+    let origin = system.plugin_origin.unwrap_or_else(|| usual.to_owned());
+    app.manage(Plugins::new(folder.clone(), origin));
+    app.manage(Agents::new(folder, system.keychain, tools, on_change));
     Ok(app)
 }
 
@@ -202,6 +278,7 @@ pub fn run() -> tauri::Result<()> {
         large_folder: LARGE_FOLDER,
         config_folder: |app| app.path().app_config_dir().ok(),
         keychain: true,
+        plugin_origin: None,
     };
     let app = build(app, tauri::generate_context!(), system)?;
     app.run(|app, event| {
@@ -210,4 +287,19 @@ pub fn run() -> tauri::Result<()> {
         }
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_shows_only_the_app() {
+        for url in ["tauri://localhost/", "http://tauri.localhost/", "https://tauri.localhost/a"] {
+            assert!(may_show(&url.parse().unwrap()), "{url}");
+        }
+        for url in ["https://example.com/?notes", "plugin://localhost/a", "file:///a", "data:a,b"] {
+            assert!(!may_show(&url.parse().unwrap()), "{url}");
+        }
+    }
 }

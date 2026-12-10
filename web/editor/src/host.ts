@@ -14,9 +14,22 @@ export interface Host {
   follow(link: Link, from: string | null): void;
   /** `null` if there is nothing there. */
   embed(link: Link, from: string | null): Promise<Embed | null>;
+  /** How to draw code blocks in `language` as something else, if there is a way. */
+  codeBlock(language: string): DrawCode | null;
+  /** Called with what has been drawn in place of some of a note. */
+  drawn(element: HTMLElement, kind: DrawnKind, from: string | null): void;
   /** Draws TeX. */
   math(source: string, display: boolean): Promise<HTMLElement>;
 }
+
+/** Draws a code block that holds `source`. May return what to call when it is no longer shown. */
+export type DrawCode = (
+  source: string,
+  element: HTMLElement,
+  from: string | null,
+) => (() => void) | undefined;
+
+export type DrawnKind = "table" | "math" | "embed" | "code";
 
 export interface Context {
   host: Host;

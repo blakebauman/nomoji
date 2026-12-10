@@ -9,6 +9,7 @@ export const NEW_AGENT: AgentSettings = {
   write: [],
   approve: { turns: false, deletes: true, moves: true, overwrites: true },
   limits: { files: 20, bytes: 500_000, minutes: 30, tokens: 500_000 },
+  pluginTools: false,
   model: { provider: { kind: "anthropic" }, name: "claude-opus-5-5", instructions: "" },
 };
 

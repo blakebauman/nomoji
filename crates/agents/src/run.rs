@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use thiserror::Error;
 
 use crate::provider::{Answer, Chat, End, ProviderError};
-use crate::{AgentConfig, INSTRUCTIONS, ToolError, Toolbox, tools};
+use crate::{AgentConfig, INSTRUCTIONS, ToolError, Toolbox};
 
 /// How many times one run may ask its model.
 const MAX_ROUNDS: usize = 100;
@@ -112,7 +112,8 @@ impl Runs {
         if intent.is_empty() {
             return Err(RunError::NoIntent);
         }
-        let mut chat = Chat::new(model, key, system(agent), &tools())?;
+        let tools = self.shared.toolbox.tools_for(&agent.id);
+        let mut chat = Chat::new(model, key, system(agent), &tools)?;
         chat.say(intent);
         let mut runs = lock(&self.shared.runs);
         for other in runs.iter() {

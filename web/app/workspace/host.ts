@@ -24,6 +24,8 @@ export function createHost(workspace: Workspace, path: () => string): Host {
         text: embed.text,
       };
     },
+    codeBlock: (language) => workspace.plugins.drawCode(language),
+    drawn: (element, kind, from) => workspace.plugins.process(element, kind, from),
     math,
   };
 }

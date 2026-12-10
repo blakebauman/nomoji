@@ -10,6 +10,8 @@ export interface Command {
   /** Whether it can be done now. Always, if not given. */
   when?: () => boolean;
   run: () => unknown;
+  /** Whether a plugin added it. The app's own shortcuts come first. */
+  added?: boolean;
 }
 
 export const isMac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
@@ -65,9 +67,10 @@ export class Commands {
 
   /** Does what a key is for. Returns whether it is for anything. */
   press(event: KeyboardEvent): boolean {
-    const pressed = this.available.find(
+    const all = this.available.filter(
       ({ shortcut }) => shortcut !== undefined && matches(shortcut, event),
     );
+    const pressed = all.find(({ added }) => !added) ?? all[0];
     pressed?.run();
     return pressed !== undefined;
   }

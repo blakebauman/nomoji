@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::{Builder, Runtime};
 
-use crate::{INSTRUCTIONS, Toolbox, tools};
+use crate::{INSTRUCTIONS, Toolbox};
 
 /// Says which agent a token belongs to.
 pub type Authenticate = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -168,7 +168,12 @@ impl ServerHandler for Handler {
         _: Option<PaginatedRequestParams>,
         _: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let all = tools().into_iter().map(|tool| {
+        let Self { toolbox, agent } = self.clone();
+        // This looks in the vault, which may be busy.
+        let all = tokio::task::spawn_blocking(move || toolbox.tools_for(&agent))
+            .await
+            .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+        let all = all.into_iter().map(|tool| {
             let schema = match tool.arguments {
                 Value::Object(schema) => schema,
                 _ => serde_json::Map::new(),

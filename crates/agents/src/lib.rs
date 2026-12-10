@@ -18,5 +18,5 @@ pub use provider::host;
 pub use run::{Run, RunError, RunState, Runs, Step};
 pub use server::Server;
 pub use stdio::{StdioError, relay};
-pub use toolbox::{Host, Toolbox};
+pub use toolbox::{Host, PluginTools, Toolbox};
 pub use tools::{INSTRUCTIONS, Tool, tools};

@@ -80,6 +80,19 @@ async function secure(page: Page) {
   });
 }
 
+/** Serves plugins' files. In the app, they come from `plugin:`. */
+async function servePlugins(page: Page, core: Core) {
+  await page.route(/:1420\/plugin\//, async (route) => {
+    const path = new URL(route.request().url()).pathname.slice("/plugin".length);
+    const result = await core.invoke("plugin-file", { path });
+    if ("ok" in result && typeof result.ok === "string") {
+      await route.fulfill({ body: result.ok, contentType: "text/javascript" });
+    } else {
+      await route.fulfill({ status: 404 });
+    }
+  });
+}
+
 /** Stands in for Tauri in the page, passing commands to `core`. */
 async function connect(page: Page, core: Core) {
   await page.exposeFunction("__coreInvoke", (cmd: string, args: unknown) => core.invoke(cmd, args));
@@ -193,6 +206,7 @@ export const test = base.extend<{ vault: TestVault; config: string }>({
     const core = new Core(vault.path, config);
     await connect(page, core);
     await secure(page);
+    await servePlugins(page, core);
     await use(page);
     await core.stop();
   },

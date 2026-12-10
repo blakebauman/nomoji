@@ -103,6 +103,29 @@ export const commands = {
 	/**  Approves what an agent asked for, and if `all`, anything else like it for the rest of its turn. */
 	approve: (ticket: number, all: boolean, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("approve", { ticket, all }, options)),
 	deny: (ticket: number, reason: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("deny", { ticket, reason }, options)),
+	plugins: (options?: InvokeOptions) => typedError<PluginInfo[], IpcError>(__TAURI_INVOKE("plugins", undefined, options)),
+	/**  Lets a plugin run, as long as its files are those with `hash`, or with `null`, no longer. */
+	allowPlugin: (id: string, hash: string | null, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("allow_plugin", { id, hash }, options)),
+	/**  What a plugin has saved, as JSON. */
+	pluginData: (id: string, options?: InvokeOptions) => typedError<string | null, IpcError>(__TAURI_INVOKE("plugin_data", { id }, options)),
+	savePluginData: (id: string, json: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("save_plugin_data", { id, json }, options)),
+	/**  Reads a note without opening it. */
+	readNote: (path: string, options?: InvokeOptions) => typedError<NoteContent, IpcError>(__TAURI_INVOKE("read_note", { path }, options)),
+	/**  Gives a plugin a turn. `scope` is globs. Fails if anyone else has a turn there. */
+	beginPluginTurn: (id: string, scope: string[], intent: string, options?: InvokeOptions) => typedError<string, IpcError>(__TAURI_INVOKE("begin_plugin_turn", { id, scope, intent }, options)),
+	/**  Changes a note in a plugin's turn. */
+	writeAsPlugin: (id: string, turn: string, write: PluginWrite, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("write_as_plugin", { id, turn, write }, options)),
+	/**  Ends a plugin's turn, with a memo, or if it failed, with why. */
+	endPluginTurn: (id: string, turn: string, memo: string | null, failure: string | null, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("end_plugin_turn", { id, turn, memo, failure }, options)),
+	/**  Replaces all the tools that plugins offer to agents. */
+	setPluginTools: (tools: PluginToolInfo[], options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("set_plugin_tools", { tools }, options)),
+	/**  Answers an agent that called a plugin's tool. `result` is JSON. */
+	finishPluginCall: (call: number, result: string | null, failure: string | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("finish_plugin_call", { call, result, failure }, options),
+	/**
+	 *  Uses one of NOMOJI's own tools as the agent that made a call, until that has been answered.
+	 *  Gives JSON.
+	 */
+	callToolAsAgent: (call: number, tool: string, given: string, options?: InvokeOptions) => typedError<string, IpcError>(__TAURI_INVOKE("call_tool_as_agent", { call, tool, given }, options)),
 };
 
 /** Events */
@@ -111,6 +134,7 @@ export const events = {
 	historyChanged: makeEvent<HistoryChanged, HistoryChanged>("history-changed"),
 	indexChanged: makeEvent<IndexChanged, IndexChanged>("index-changed"),
 	openProgress: makeEvent<OpenProgress_Serialize, OpenProgress_Deserialize>("open-progress"),
+	pluginCalled: makeEvent<PluginCalled, PluginCalled>("plugin-called"),
 	syncFailed: makeEvent<SyncFailed, SyncFailed>("sync-failed"),
 	vaultChanged: makeEvent<VaultChanged, VaultChanged>("vault-changed"),
 };
@@ -165,6 +189,8 @@ export type AgentSettings_Deserialize = {
 	write: string[],
 	approve: ApproveSettings,
 	limits: LimitSettings,
+	/**  Whether it may use the tools that plugins add. */
+	pluginTools: boolean,
 	/**  What NOMOJI runs it on. `null` if it is another program that connects over MCP. */
 	model?: ModelSettings | null,
 };
@@ -178,6 +204,8 @@ export type AgentSettings_Serialize = {
 	write: string[],
 	approve: ApproveSettings,
 	limits: LimitSettings,
+	/**  Whether it may use the tools that plugins add. */
+	pluginTools: boolean,
 	/**  What NOMOJI runs it on. `null` if it is another program that connects over MCP. */
 	model: ModelSettings | null,
 };
@@ -435,6 +463,53 @@ export type Part = {
 	/**  Whether this part is what matched. */
 	matched: boolean,
 };
+
+/**  An agent has called a plugin's tool, and waits for `finish_plugin_call`. */
+export type PluginCalled = {
+	call: number,
+	/**  The agent's id. */
+	agent: string,
+	tool: string,
+	/**  JSON. */
+	arguments: string,
+};
+
+/**  A plugin in the vault. */
+export type PluginInfo = {
+	/**  The name of its folder. */
+	id: string,
+	name: string,
+	version: string,
+	description: string,
+	/**  Identifies what its files hold. */
+	hash: string,
+	state: PluginState,
+};
+
+export type PluginState = { kind: "off" } | { kind: "on"; 
+/**  The address of its module. */
+url: string } | 
+/**  It is not what the user allowed any more. */
+{ kind: "changed" } | { kind: "broken"; 
+/**  Why it cannot be used. */
+message: string };
+
+/**  A tool that a plugin offers to agents. */
+export type PluginToolInfo = {
+	/**  As agents call it: `<plugin>__<tool>`. */
+	name: string,
+	description: string,
+	/**  A JSON Schema for the arguments, as JSON. */
+	arguments: string,
+	readOnly: boolean,
+};
+
+/**  One change to a note. */
+export type PluginWrite = { kind: "create"; path: string; content: string } | { kind: "edit"; path: string; 
+/**  The hash of what the note must hold. */
+expected: string; content: string } | 
+/**  Updates links to it too. */
+{ kind: "move"; from: string; to: string } | { kind: "delete"; path: string };
 
 export type ProviderSettings = { kind: "anthropic" } | { kind: "openai" } | { kind: "compatible"; url: string };
 

@@ -18,6 +18,9 @@ pub struct AgentSettings {
     pub write: Vec<String>,
     pub approve: ApproveSettings,
     pub limits: LimitSettings,
+    /// Whether it may use the tools that plugins add.
+    #[serde(rename = "pluginTools")]
+    pub plugin_tools: bool,
     /// What NOMOJI runs it on. `null` if it is another program that connects over MCP.
     pub model: Option<ModelSettings>,
 }
@@ -61,7 +64,7 @@ pub enum ProviderSettings {
 impl From<AgentConfig> for AgentSettings {
     fn from(agent: AgentConfig) -> Self {
         let AgentConfig { id, name, permissions, model } = agent;
-        let Permissions { read, write, approve, limits } = permissions;
+        let Permissions { read, write, approve, limits, plugin_tools } = permissions;
         let Approve { turns, deletes, moves, overwrites } = approve;
         let Limits { files, bytes, minutes, tokens } = limits;
         Self {
@@ -71,6 +74,7 @@ impl From<AgentConfig> for AgentSettings {
             write,
             approve: ApproveSettings { turns, deletes, moves, overwrites },
             limits: LimitSettings { files, bytes, minutes, tokens },
+            plugin_tools,
             model: model.map(|model| ModelSettings {
                 provider: match model.provider {
                     nomoji_agents::Provider::Anthropic => ProviderSettings::Anthropic,
@@ -88,7 +92,7 @@ impl From<AgentConfig> for AgentSettings {
 
 impl From<AgentSettings> for AgentConfig {
     fn from(agent: AgentSettings) -> Self {
-        let AgentSettings { id, name, read, write, approve, limits, model } = agent;
+        let AgentSettings { id, name, read, write, approve, limits, plugin_tools, model } = agent;
         let ApproveSettings { turns, deletes, moves, overwrites } = approve;
         let LimitSettings { files, bytes, minutes, tokens } = limits;
         Self {
@@ -99,6 +103,7 @@ impl From<AgentSettings> for AgentConfig {
                 write,
                 approve: Approve { turns, deletes, moves, overwrites },
                 limits: Limits { files, bytes, minutes, tokens },
+                plugin_tools,
             },
             model: model.map(|model| nomoji_agents::Model {
                 provider: match model.provider {

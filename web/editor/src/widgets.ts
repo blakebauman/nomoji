@@ -1,11 +1,17 @@
 import { type EditorView, WidgetType } from "@codemirror/view";
-import { context, type Embed } from "./host";
+import { context, type DrawCode, type DrawnKind, type Embed } from "./host";
 import type { Link } from "./links";
 
 /** Puts the cursor in what a widget stands for, so that its source shows. */
 export function editAt(view: EditorView, pos: number) {
   view.dispatch({ selection: { anchor: pos } });
   view.focus();
+}
+
+/** Lets the app add to what a widget shows. */
+export function drawn(element: HTMLElement, kind: DrawnKind, view: EditorView) {
+  const found = view.state.facet(context);
+  found?.host.drawn(element, kind, found.from);
 }
 
 /** Makes clicking a widget show its source, unless it was a click on something inside. */
@@ -35,8 +41,9 @@ export function drawMath(element: HTMLElement, source: string, display: boolean,
   view.state
     .facet(context)
     ?.host.math(source, display)
-    .then((drawn) => {
-      element.replaceChildren(drawn);
+    .then((made) => {
+      element.replaceChildren(made);
+      drawn(element, "math", view);
       view.requestMeasure();
     })
     .catch(() => {});
@@ -65,6 +72,39 @@ export class MathWidget extends WidgetType {
     drawMath(element, this.source, this.display, view);
     editOnClick(element, view);
     return element;
+  }
+}
+
+const endings = new WeakMap<HTMLElement, () => void>();
+
+/** A code block that the app draws. */
+export class CodeWidget extends WidgetType {
+  constructor(
+    readonly source: string,
+    readonly draw: DrawCode,
+    readonly marked = false,
+  ) {
+    super();
+  }
+
+  override eq(other: CodeWidget) {
+    return other.source === this.source && other.draw === this.draw && other.marked === this.marked;
+  }
+
+  override toDOM(view: EditorView) {
+    const element = document.createElement("div");
+    element.className = "cm-block cm-drawn-code";
+    element.classList.toggle("cm-agent", this.marked);
+    const end = this.draw(this.source, element, view.state.facet(context)?.from ?? null);
+    if (end) endings.set(element, end);
+    drawn(element, "code", view);
+    editOnClick(element, view);
+    return element;
+  }
+
+  override destroy(element: HTMLElement) {
+    endings.get(element)?.();
+    endings.delete(element);
   }
 }
 
@@ -155,6 +195,7 @@ export class EmbedWidget extends WidgetType {
       link.textContent = embed ? this.link.target : `${this.link.target} (not found)`;
       element.replaceChildren(link);
     }
+    drawn(element, "embed", view);
     view.requestMeasure();
   }
 

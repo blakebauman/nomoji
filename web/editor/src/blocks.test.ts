@@ -3,6 +3,7 @@ import { EditorState, type Extension } from "@codemirror/state";
 import { expect, test } from "vitest";
 import { blocks, refreshEmbeds, shownBlocks } from "./blocks";
 import { highlightLines, highlights } from "./highlights";
+import { context, type DrawCode } from "./host";
 import { syntax } from "./syntax";
 import { parsed } from "./testing";
 
@@ -65,4 +66,34 @@ test("embeds are looked at again, and what agents wrote is marked", () => {
   expect(widgets()[0]?.version).toBe(1);
   state = state.update({ effects: highlightLines.of([{ from: 2, to: 3, label: "" }]) }).state;
   expect(widgets().map(({ marked }) => marked)).toEqual([false, true]);
+});
+
+test("code blocks become widgets if there is a way to draw them", () => {
+  const draw: DrawCode = () => undefined;
+  const host = {
+    follow() {},
+    embed: () => Promise.resolve(null),
+    codeBlock: (language: string) => (language === "dot" ? draw : null),
+    drawn() {},
+    math: () => Promise.reject(),
+  };
+  const inside = context.of({
+    host,
+    from: null,
+    depth: 0,
+    nest: () => {
+      throw new Error("nothing is nested");
+    },
+  });
+  const doc = "```Dot x\na\n\nb\n```\n\n```js\nc\n```\n\n~~~dot\n~~~\n\n```dot\nopen";
+  const state = stateOf(doc, inside);
+  expect(found(state)).toEqual([
+    ["CodeWidget", "```Dot x\na\n\nb\n```"],
+    ["CodeWidget", "~~~dot\n~~~"],
+  ]);
+  const sources: string[] = [];
+  shownBlocks(state).between(0, doc.length, (_from, _to, { spec }) => {
+    sources.push(spec.widget.source);
+  });
+  expect(sources).toEqual(["a\n\nb", ""]);
 });

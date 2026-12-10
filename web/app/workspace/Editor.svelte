@@ -71,7 +71,19 @@
     // Embeds can be of any file.
     void workspace.indexVersion;
     void workspace.entries;
+    void workspace.plugins.drawers.all;
     view?.refresh();
+  });
+
+  let processors = untrack(() => workspace.plugins.processors.all);
+  $effect(() => {
+    const now = workspace.plugins.processors.all;
+    if (now !== processors) view?.redraw();
+    processors = now;
+  });
+
+  $effect(() => {
+    view?.extend(workspace.plugins.extensions.all.map(({ item }) => item));
   });
 </script>
 

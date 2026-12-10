@@ -8,6 +8,7 @@ import {
   type LayoutInfo_Serialize as LayoutInfo,
   type LayoutNode_Serialize as LayoutNode,
   type OpenProgress,
+  type PluginWrite,
   type RevertInfo,
   type RevertResolution,
   type TurnInfo,
@@ -18,6 +19,7 @@ import { tick } from "svelte";
 import { Agents } from "../features/agents/agents.svelte";
 import { search } from "../features/quick-switcher/search";
 import { Settings } from "../features/settings/settings.svelte";
+import { Plugins } from "../plugin-host/plugins.svelte";
 import { Buffer } from "./buffer.svelte";
 import { Commands } from "./commands.svelte";
 import { type Layout, makeSplit, panesIn, removePane, splitPane } from "./layout";
@@ -92,6 +94,7 @@ export class Workspace {
   indexVersion = $state(0);
   readonly agents = new Agents();
   readonly commands = new Commands();
+  readonly plugins = new Plugins(this);
   readonly settings = new Settings((message) => {
     this.error = message;
   });
@@ -113,6 +116,7 @@ export class Workspace {
   #closeAnyway = false;
   /** Goes up each time the user asks for something to be shown. */
   #asked = 0;
+  #notesChanged = new Set<() => void>();
   #focusEditor = new Set<(line?: number) => void>();
 
   /** Connects to the core. Returns a function that disconnects. */
@@ -127,6 +131,7 @@ export class Workspace {
       }),
       events.indexChanged.listen(() => {
         this.indexVersion++;
+        for (const listener of [...this.#notesChanged]) listener();
       }),
       events.historyChanged.listen(() => {
         this.historyVersion++;
@@ -143,8 +148,10 @@ export class Workspace {
         this.error = "Some changes couldn't be saved. Close again to discard them.";
       }),
     ];
+    const stopPlugins = this.plugins.listen();
     this.#begin();
     return () => {
+      stopPlugins();
       for (const listener of listeners) listener.then((stop) => stop());
     };
   }
@@ -255,6 +262,7 @@ export class Workspace {
     await Promise.all([this.refresh(), this.settings.load(vault.path)]);
     await this.#restoreDrafts();
     await this.#restoreLayout();
+    this.plugins.load().catch(() => {});
     this.#listUnreviewed();
     this.agents.refresh();
     await this.#listRecent();
@@ -344,6 +352,7 @@ export class Workspace {
     this.tabs = [];
     this.layout = { pane: new Pane() };
     this.pane = firstOf(this.layout);
+    this.plugins.clear();
     this.settings.clear();
     this.entries = [];
     this.unreviewed = [];
@@ -368,6 +377,12 @@ export class Workspace {
   onFocusEditor(listener: (line?: number) => void): () => void {
     this.#focusEditor.add(listener);
     return () => this.#focusEditor.delete(listener);
+  }
+
+  /** Calls `listener` when notes may have changed. Returns a way to stop. */
+  onNotesChanged(listener: () => void): () => void {
+    this.#notesChanged.add(listener);
+    return () => this.#notesChanged.delete(listener);
   }
 
   async focusEditor(line?: number) {
@@ -740,6 +755,30 @@ export class Workspace {
         this.error = `${names} couldn't be reverted. Try again to finish.`;
       }
       return true;
+    } finally {
+      for (const tab of tabs) tab.release();
+      await Promise.all(tabs.map((tab) => tab.diskChanged()));
+    }
+  }
+
+  /** Runs something else that changes notes. Keeps open ones from being saved meanwhile. */
+  async changeOpen<T extends { status: string }>(
+    write: PluginWrite,
+    action: () => Promise<T>,
+  ): Promise<T> {
+    // Moving a note changes links in others.
+    const moves = write.kind === "move";
+    const tabs = this.tabs.filter((tab) => moves || tab.path === write.path);
+    try {
+      for (const tab of tabs) {
+        if (await tab.hold()) continue;
+        throw new Error(`${basename(tab.path)} has changes that couldn't be saved.`);
+      }
+      const result = await action();
+      if (moves && result.status === "ok") {
+        for (const tab of tabs) tab.path = rebase(tab.path, write.from, write.to);
+      }
+      return result;
     } finally {
       for (const tab of tabs) tab.release();
       await Promise.all(tabs.map((tab) => tab.diskChanged()));

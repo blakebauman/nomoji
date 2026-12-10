@@ -1,19 +1,26 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
-import { EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { blocks, refreshEmbeds } from "./blocks";
+import { blocks, focusChanged, refreshEmbeds } from "./blocks";
 import { codeColors } from "./code";
 import { changeBetween, lineSeparator } from "./document";
 import { type Highlight, highlightLines, highlights } from "./highlights";
-import { type Context, context, type Embed, type Host } from "./host";
+import {
+  type Context,
+  context,
+  type DrawCode,
+  type DrawnKind,
+  type Embed,
+  type Host,
+} from "./host";
 import { followLinks, type Link, type LinkSuggestion, suggestLinks } from "./links";
 import { livePreview } from "./live-preview";
 import { syntax } from "./syntax";
 import { theme } from "./theme";
 
-export type { Embed, Highlight, Host, Link, LinkSuggestion };
+export type { DrawCode, DrawnKind, Embed, Extension, Highlight, Host, Link, LinkSuggestion };
 
 export interface EditorOptions {
   parent: HTMLElement;
@@ -40,8 +47,16 @@ export interface Editor {
   highlight(lines: readonly Highlight[]): void;
   /** Looks again at what comes from outside the document, such as embeds. */
   refresh(): void;
+  /** Draws everything again. */
+  redraw(): void;
+  /** Adds to the editor, instead of anything added before. */
+  extend(extensions: readonly Extension[]): void;
   destroy(): void;
 }
+
+/** What draws some of a note as something else. */
+const drawing = new Compartment();
+const drawers: Extension = [livePreview, blocks];
 
 /** How a note looks, whether or not it can be edited. */
 function rendering(inside: Context): Extension {
@@ -54,8 +69,7 @@ function rendering(inside: Context): Extension {
       codeLanguages: languages,
       addKeymap: false,
     }),
-    livePreview,
-    blocks,
+    drawing.of(drawers),
     codeColors,
     theme,
     EditorView.lineWrapping,
@@ -89,6 +103,8 @@ export function createEditor({
   suggest,
 }: EditorOptions): Editor {
   let replacing = false;
+  const added = new Compartment();
+  let extra: readonly Extension[] = [];
   const outermost: Context = {
     host,
     from: null,
@@ -106,6 +122,7 @@ export function createEditor({
         keymap.of([...markdownKeymap, ...historyKeymap, ...defaultKeymap]),
         rendering(outermost),
         highlights,
+        added.of([...extra]),
         readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
         EditorView.contentAttributes.of(() => ({
           "aria-label": label,
@@ -144,6 +161,15 @@ export function createEditor({
     },
     highlight: (lines) => view.dispatch({ effects: highlightLines.of(lines) }),
     refresh: () => view.dispatch({ effects: refreshEmbeds.of(null) }),
+    redraw() {
+      view.dispatch({ effects: drawing.reconfigure([]) });
+      view.dispatch({ effects: drawing.reconfigure(drawers) });
+      view.dispatch({ effects: focusChanged.of(view.hasFocus) });
+    },
+    extend(extensions) {
+      extra = extensions;
+      view.dispatch({ effects: added.reconfigure([...extra]) });
+    },
     destroy: () => view.destroy(),
   };
 }

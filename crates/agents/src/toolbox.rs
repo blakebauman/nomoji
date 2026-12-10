@@ -1,7 +1,7 @@
 //! Carries out what agents ask for.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -15,7 +15,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::config::{self, AgentConfig};
-use crate::{ToolError, edit};
+use crate::{Tool, ToolError, edit, tools};
 
 /// A vault that agents can use.
 pub trait Host: Send + Sync {
@@ -24,9 +24,17 @@ pub trait Host: Send + Sync {
     fn with_index(&self, query: &mut dyn FnMut(&Index)) -> Result<(), ToolError>;
 }
 
+/// Tools that plugins add. Their names have two underscores in a row, which no other has.
+pub trait PluginTools: Send + Sync {
+    fn list(&self) -> Vec<Tool>;
+    /// Waits until the plugin has answered. `agent` is who calls.
+    fn call(&self, agent: &str, tool: &str, given: &Value) -> Result<Value, ToolError>;
+}
+
 /// The tools, for the agents of one open vault.
 pub struct Toolbox {
     host: Box<dyn Host>,
+    plugins: Option<Arc<dyn PluginTools>>,
     /// Who is waiting for what.
     waiting: Mutex<HashMap<u64, (String, Waiting)>>,
     /// How long `check_request` waits.
@@ -257,7 +265,23 @@ fn mentions(found: &[Mentions]) -> Value {
 
 impl Toolbox {
     pub fn new(host: impl Host + 'static) -> Self {
-        Self { host: Box::new(host), waiting: Mutex::default(), patience: PATIENCE }
+        Self { host: Box::new(host), plugins: None, waiting: Mutex::default(), patience: PATIENCE }
+    }
+
+    #[must_use]
+    pub fn with_plugins(self, plugins: Arc<dyn PluginTools>) -> Self {
+        Self { plugins: Some(plugins), ..self }
+    }
+
+    /// The tools that an agent may use.
+    pub fn tools_for(&self, agent: &str) -> Vec<Tool> {
+        let mut all = tools();
+        if let Some(plugins) = &self.plugins
+            && self.caller(agent).is_ok_and(|caller| caller.agent.permissions.plugin_tools)
+        {
+            all.extend(plugins.list());
+        }
+        all
     }
 
     /// Has `check_request` answer at once.
@@ -322,7 +346,12 @@ impl Toolbox {
                     edit::set_frontmatter(text, &key, &value)
                 })
             }
-            _ => Err(ToolError::NoSuchTool(tool.to_owned())),
+            _ => match &self.plugins {
+                Some(plugins) if tool.contains("__") && caller.agent.permissions.plugin_tools => {
+                    plugins.call(agent, tool, given)
+                }
+                _ => Err(ToolError::NoSuchTool(tool.to_owned())),
+            },
         }
     }
 
@@ -1050,12 +1079,48 @@ mod tests {
     fn every_tool_is_described_and_exists() {
         let f = Fixture::new(&[], "**", OFF);
         for tool in tools() {
-            let result = f.call(tool.name, json!({ "no such argument": 1 }));
+            let result = f.call(&tool.name, json!({ "no such argument": 1 }));
             assert_eq!(result, Err("badArguments"), "{}", tool.name);
             let known = tool.arguments["properties"].as_object().unwrap();
             for name in tool.arguments["required"].as_array().unwrap() {
                 assert!(known.contains_key(name.as_str().unwrap()));
             }
         }
+    }
+
+    struct Echo;
+
+    impl PluginTools for Echo {
+        fn list(&self) -> Vec<Tool> {
+            let (name, description) = ("p__echo".into(), "Echoes".into());
+            let arguments = json!({ "type": "object" });
+            vec![Tool { name, description, arguments, read_only: true, destructive: false }]
+        }
+
+        fn call(&self, agent: &str, tool: &str, given: &Value) -> Result<Value, ToolError> {
+            Ok(json!([agent, tool, given]))
+        }
+    }
+
+    #[test]
+    fn only_agents_that_may_can_use_plugins_tools() {
+        let mut f = Fixture::new(&[], "**", OFF);
+        f.toolbox = f.toolbox.with_plugins(Arc::new(Echo));
+        let has = |f: &Fixture, agent| {
+            f.toolbox.tools_for(agent).iter().any(|tool| tool.name == "p__echo")
+        };
+        assert!(!has(&f, "a"));
+        assert_eq!(f.call("p__echo", json!({})), Err("noSuchTool"));
+
+        {
+            let mut session = f.session.lock().unwrap();
+            let mut agents = config::load(&session).unwrap();
+            agents[0].permissions.plugin_tools = true;
+            config::save(&mut session, &agents).unwrap();
+        }
+        assert!(has(&f, "a"));
+        assert!(!has(&f, "b"));
+        assert_eq!(f.call("p__echo", json!({})), Ok(json!(["a", "p__echo", {}])));
+        assert!(f.toolbox.call("b", "p__echo", &json!({})).is_err());
     }
 }

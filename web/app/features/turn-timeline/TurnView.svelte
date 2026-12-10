@@ -6,7 +6,7 @@
   import type { Workspace } from "../../workspace/workspace.svelte";
   import Diff from "./Diff.svelte";
   import RevertChoices from "./RevertChoices.svelte";
-  import { actorName, describeTurn, formatTime, parseMemo } from "./turn";
+  import { actorName, describeTurn, formatTime, isPlugin, parseMemo } from "./turn";
 
   const { workspace, id }: { workspace: Workspace; id: string } = $props();
   let details = $state.raw<TurnDetails | null>(null);
@@ -175,7 +175,7 @@
       </div>
       <div class="actions">
         {#if !plan}
-          {#if turn.actor.kind === "agent" && turn.status !== "active"}
+          {#if turn.actor.kind === "agent" && !isPlugin(turn.actor) && turn.status !== "active"}
             <button
               class="button"
               onclick={() => {

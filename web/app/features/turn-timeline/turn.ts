@@ -3,7 +3,14 @@ import { parent, title } from "../../workspace/paths";
 
 export function actorName(actor: ActorInfo): string {
   if (actor.kind === "human") return "You";
-  return actor.kind === "agent" ? actor.id : "Another program";
+  if (actor.kind === "external") return "Another program";
+  return isPlugin(actor) ? `The plugin ${actor.id.slice(PLUGIN.length)}` : actor.id;
+}
+
+const PLUGIN = "plugin:";
+
+export function isPlugin({ kind, id }: ActorInfo): boolean {
+  return kind === "agent" && id.startsWith(PLUGIN);
 }
 
 function verb({ kind, path, from }: FileChange): string {

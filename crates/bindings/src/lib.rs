@@ -2,6 +2,7 @@
 
 mod agents;
 mod appearance;
+mod plugins;
 
 use std::io;
 
@@ -13,6 +14,7 @@ use specta::Type;
 
 pub use agents::*;
 pub use appearance::*;
+pub use plugins::*;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct AppInfo {

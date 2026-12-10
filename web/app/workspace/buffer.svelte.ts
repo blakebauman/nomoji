@@ -26,7 +26,7 @@ export class Buffer {
   restored = $state(false);
   /** Why the last save failed. */
   error = $state<string | null>(null);
-  text: string;
+  text = $state.raw("");
   /** Called when another program deletes the note and nothing here would be lost. */
   onGone: () => void = () => {};
 

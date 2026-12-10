@@ -121,6 +121,14 @@ const SETTINGS: &str = "settings.json";
 const LAYOUT: &str = "workspace.json";
 /// The user's CSS files.
 const SNIPPETS: &str = "snippets";
+const PLUGINS: &str = "plugins";
+const PLUGIN_DATA: &str = "plugin-data";
+const MAX_PLUGIN_BYTES: usize = 20 * 1024 * 1024;
+const MAX_PLUGIN_FILES: usize = 500;
+
+/// A plugin's files, by their path in its folder.
+pub type PluginFiles = BTreeMap<String, Vec<u8>>;
+
 const DRAFTS: &str = "drafts.json";
 const JOURNAL: &str = "journal.json";
 /// What an agent is doing at this moment. Its turn can be open at the same time as the human's.
@@ -316,6 +324,38 @@ impl Session {
 
     pub fn layout(&self) -> Result<Option<Vec<u8>>, SessionError> {
         Ok(self.vault.read_state(LAYOUT)?)
+    }
+
+    /// The files of each plugin, by its folder's name. `None` if they are too large.
+    pub fn plugins(&self) -> Result<BTreeMap<String, Option<PluginFiles>>, SessionError> {
+        let mut found: BTreeMap<String, Option<PluginFiles>> = BTreeMap::new();
+        let mut sizes: HashMap<String, usize> = HashMap::new();
+        for file in self.vault.list_state(PLUGINS)? {
+            let Some((id, name)) =
+                file.strip_prefix("plugins/").and_then(|name| name.split_once('/'))
+            else {
+                continue;
+            };
+            let files = found.entry(id.to_owned()).or_insert_with(|| Some(PluginFiles::new()));
+            let Some(read) = files else { continue };
+            let bytes = self.vault.read_state(&file)?.unwrap_or_default();
+            let size = sizes.entry(id.to_owned()).or_default();
+            *size += bytes.len();
+            read.insert(name.to_owned(), bytes);
+            if *size > MAX_PLUGIN_BYTES || read.len() > MAX_PLUGIN_FILES {
+                *files = None;
+            }
+        }
+        Ok(found)
+    }
+
+    /// What a plugin has saved. `id` must be one that [`plugins`](Self::plugins) gave.
+    pub fn plugin_data(&self, id: &str) -> Result<Option<Vec<u8>>, SessionError> {
+        Ok(self.vault.read_state(&format!("{PLUGIN_DATA}/{id}.json"))?)
+    }
+
+    pub fn save_plugin_data(&mut self, id: &str, json: &[u8]) -> Result<(), SessionError> {
+        Ok(self.vault.write_state(&format!("{PLUGIN_DATA}/{id}.json"), json)?)
     }
 
     /// The user's CSS files, by name.

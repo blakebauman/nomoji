@@ -35,6 +35,7 @@
   let write = $state(first.write.join("\n"));
   const approve = $state({ ...first.approve });
   const limits = $state({ ...first.limits });
+  let pluginTools = $state(first.pluginTools);
   let removing = $state(false);
 
   const APPROVE = [
@@ -62,6 +63,7 @@
       write: linesOf(write),
       approve: { ...approve },
       limits: { ...limits },
+      pluginTools,
       model: runsHere
         ? {
             provider: provider === "compatible" ? { kind: provider, url: url.trim() } : { kind: provider },
@@ -122,6 +124,8 @@
     <textarea rows="2" spellcheck="false" aria-describedby="scope-help" bind:value={write}></textarea>
   </label>
   <p id="scope-help">One pattern on each line. <code>Projects/**</code> is everything in Projects, and <code>**</code> is every note.</p>
+
+  <label class="check"><input type="checkbox" bind:checked={pluginTools} /> It can use tools that plugins add</label>
 
   <fieldset>
     <legend>Ask you before</legend>
