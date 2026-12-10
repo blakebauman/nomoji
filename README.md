@@ -24,7 +24,7 @@ Run these from `web/`:
 | `pnpm lint`               | Biome, rustfmt and Clippy                                                                    |
 | `pnpm typecheck`          | Check TypeScript and Svelte                                                                  |
 | `pnpm test`               | Rust and Vitest tests                                                                        |
-| `pnpm test:e2e`           | Playwright tests. Run `pnpm --filter @nomoji/ui exec playwright install chromium` once first |
+| `pnpm test:e2e`           | Playwright tests. Run `pnpm --filter @nomoji/ui exec playwright install chromium webkit` once first |
 | `pnpm gen:ipc`            | Regenerate `web/ipc` after changing a command or an IPC type                                 |
 | `pnpm check:ipc`          | Fail if `web/ipc` is out of date                                                             |
 | `pnpm check:architecture` | Fail on a forbidden dependency                                                               |

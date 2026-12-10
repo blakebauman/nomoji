@@ -5,7 +5,11 @@ export default defineConfig({
   globalSetup: "./e2e/build-bridge.ts",
   forbidOnly: !!process.env.CI,
   use: { baseURL: "http://localhost:1420" },
-  projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],
+  projects: [
+    { name: "chromium", use: devices["Desktop Chrome"] },
+    // What the app runs in on a Mac.
+    ...(process.platform === "darwin" ? [{ name: "webkit", use: devices["Desktop Safari"] }] : []),
+  ],
   webServer: {
     command: "pnpm dev",
     url: "http://localhost:1420",

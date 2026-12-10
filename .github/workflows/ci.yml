@@ -47,7 +47,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
-      - run: pnpm --filter @nomoji/ui exec playwright install --with-deps chromium
+      - run: pnpm --filter @nomoji/ui exec playwright install --with-deps ${{ runner.os == 'macOS' && 'chromium webkit' || 'chromium' }}
       - run: pnpm test:e2e
 
   speed:
