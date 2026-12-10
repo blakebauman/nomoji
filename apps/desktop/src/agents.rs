@@ -202,7 +202,7 @@ impl Agents {
                 .map_err(other)?;
             self.serve(current).map_err(other)?;
             let port = current.server.as_ref().map_or(0, Server::port);
-            let program = std::env::current_exe().map_err(other)?;
+            let program = program().map_err(other)?;
             let args = ["mcp", "--vault", &plain(&root), "--agent", id].map(str::to_owned).to_vec();
             Ok(ConnectionInfo {
                 url: format!("http://127.0.0.1:{port}/mcp"),
@@ -315,6 +315,21 @@ fn random() -> Result<String, getrandom::Error> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
+/// Where other programs can find this one.
+fn program() -> io::Result<PathBuf> {
+    let var = |name| std::env::var_os(name).map(PathBuf::from);
+    Ok(lasting(std::env::current_exe()?, var("APPDIR"), var("APPIMAGE")))
+}
+
+/// An AppImage runs `program` from `mount`, a folder that is there only until it quits. The file
+/// `image` stays. Both may instead be those of an AppImage that started this program.
+fn lasting(program: PathBuf, mount: Option<PathBuf>, image: Option<PathBuf>) -> PathBuf {
+    match (mount, image) {
+        (Some(mount), Some(image)) if program.starts_with(&mount) => image,
+        _ => program,
+    }
+}
+
 /// Passes MCP between standard input and output and the app, for `mcp --vault … --agent …`.
 pub fn relay(
     args: &[String],
@@ -348,6 +363,17 @@ mod tests {
 
     use super::*;
     use crate::workspace::Events;
+
+    #[test]
+    fn programs_are_told_where_this_one_stays() {
+        let path = |text: &str| Some(PathBuf::from(text));
+        let mounted = PathBuf::from("/tmp/.mount_a/usr/bin/app");
+        let image = || path("/home/me/App.AppImage");
+        assert_eq!(lasting(mounted.clone(), path("/tmp/.mount_a"), image()), image().unwrap());
+        // Started by another AppImage.
+        assert_eq!(lasting(mounted.clone(), path("/tmp/.mount_b"), image()), mounted);
+        assert_eq!(lasting(mounted.clone(), None, None), mounted);
+    }
 
     fn tools() -> Arc<Tools> {
         Arc::new(Tools::new(|_| {}))
