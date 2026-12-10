@@ -1,0 +1,72 @@
+# Turn format, version 1
+
+Status: draft. It becomes stable when M1 ships.
+
+Every change to a vault belongs to a turn. Turns are stored as plain files, so other tools can read the history without NOMOJI.
+
+## Files
+
+```
+.nomoji/turns/YYYY/MM/<turn-id>.changes.json   every turn
+.nomoji/turns/YYYY/MM/<turn-id>.md             turns with a memo
+```
+
+`<turn-id>` is a ULID. `YYYY/MM` is the UTC month encoded in it.
+
+## Change record
+
+```json
+{
+  "format": 1,
+  "turn": "01JF8Z3K2Q9XA7T4V6W8Y0B2C4",
+  "actor": "human:local",
+  "scope": ["Projects/Atlas.md"],
+  "state": "completed",
+  "started": "2026-12-09T19:04:11-07:00",
+  "completed": "2026-12-09T19:06:52-07:00",
+  "changes": [
+    {
+      "op": "modified",
+      "path": "Projects/Atlas.md",
+      "before": { "sha256": "…", "bytes": 812 },
+      "after": { "sha256": "…", "bytes": 845 },
+      "diff": "@@ -1,3 +1,4 @@\n…"
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `actor` | `human:<id>`, `agent:<id>` or `external` |
+| `scope` | Globs over vault paths |
+| `state` | `requested`, `granted`, `active`, `completed`, `abandoned` or `reverted` |
+| `completed` | Null until the turn ends |
+| `op` | `created`, `modified`, `renamed` or `deleted` |
+| `from` | The previous path. Only on `renamed` |
+| `before` | Null when `created` |
+| `after` | Null when `deleted` |
+| `diff` | Unified diff from `before` to `after`. Null if either side is not UTF-8, or if the earlier content is unknown |
+
+Paths are relative to the vault and separated by `/`. Hashes cover the file's exact bytes. Several saves to one file in one turn are one change, from the first `before` to the last `after`.
+
+Readers must reject a `format` they do not know and ignore fields they do not know.
+
+## Write order
+
+1. Write the change record, with the intended `after`.
+2. Write the note atomically.
+
+If NOMOJI stops between the steps, the next open compares hashes. A note matching `after` was written. One matching `before` was not, and the change is dropped from the record. Anything else is recorded as an `external` turn.
+
+## Memo
+
+Markdown with YAML frontmatter. Required for agent turns, optional for human turns.
+
+| Key | Meaning |
+|---|---|
+| `turn`, `actor`, `scope`, `started`, `completed`, `status` | As in the change record, with `status` holding `state` |
+| `changes` | List of `{ path, op }` |
+| `links_added` | List of wikilinks |
+| `open_questions` | List of strings |
+| `next` | `{ suggested_actor, reason }` |
