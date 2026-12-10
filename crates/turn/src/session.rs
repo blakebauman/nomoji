@@ -1247,6 +1247,21 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_that_never_happened_is_not_recorded_because_another_file_is_just_like_it() {
+        let mut f = Fixture::new();
+        f.write("a.md", "a");
+        f.write("b.md", "old");
+        f.write("c.md", "new");
+        f.session.sync().unwrap();
+        // Stops before the move, before the edit's record, then before the edit.
+        assert!(!crash_moving(&mut f, "a.md", "x.md", &[edit_of("b.md", "old", "new")], 3));
+        assert_eq!(f.read("b.md"), "old");
+        let edited = |record: &TurnRecord| record.changes.iter().any(|c| c.path == "b.md");
+        assert!(!f.records().iter().any(edited));
+        assert_eq!(f.external().iter().filter(|record| edited(record)).count(), 1);
+    }
+
+    #[test]
     fn a_move_whose_edits_are_out_of_date_does_nothing() {
         let mut f = Fixture::new();
         f.write("a.md", "a");

@@ -76,8 +76,11 @@ impl Base {
             return false;
         }
         self.files.get(&change.path).is_some_and(|known| known.version == *after)
-            // Moving a file leaves its content the same, so the copy would be there anyway.
-            || change.before != change.after && self.content(vault, &after.sha256).is_some()
+            // A copy proves nothing if it would be there anyway: because moving a file leaves its
+            // content the same, or because another file has the same content.
+            || change.before != change.after
+                && self.files.values().all(|known| known.version != *after)
+                && self.content(vault, &after.sha256).is_some()
     }
 
     /// Accepts `change` without reading the disk.
