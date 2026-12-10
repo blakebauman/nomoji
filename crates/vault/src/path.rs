@@ -69,6 +69,29 @@ impl VaultPath {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// The file or folder's own name.
+    pub fn name(&self) -> &str {
+        self.0.rsplit('/').next().unwrap_or(&self.0)
+    }
+
+    /// The folder this is in, or `""` at the top of the vault.
+    pub fn folder(&self) -> &str {
+        self.0.rsplit_once('/').map_or("", |(folder, _)| folder)
+    }
+
+    /// Whether this is a Markdown note.
+    pub fn is_note(&self) -> bool {
+        self.0.len() > 3
+            && self.0.is_char_boundary(self.0.len() - 3)
+            && self.0[self.0.len() - 3..].eq_ignore_ascii_case(".md")
+    }
+
+    /// The name people see: notes hide their extension.
+    pub fn title(&self) -> &str {
+        let name = self.name();
+        if self.is_note() { &name[..name.len() - 3] } else { name }
+    }
 }
 
 impl fmt::Display for VaultPath {

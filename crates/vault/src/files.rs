@@ -169,6 +169,28 @@ impl Vault {
         Ok(scan)
     }
 
+    /// What [`Self::scan`] would list at `path`, whose spelling must match the disk's exactly.
+    pub fn find(&self, path: &VaultPath) -> Option<Entry> {
+        let fs_path = self.resolve(path).ok()?;
+        let meta = fs::symlink_metadata(&fs_path).ok()?;
+        // On a case-insensitive disk, other spellings lead to the same file.
+        let real = VaultPath::from_fs(&self.root, &fs_path.canonicalize().ok()?)?;
+        let kind = if meta.is_dir() {
+            EntryKind::Folder
+        } else if meta.is_file() {
+            EntryKind::File
+        } else {
+            return None;
+        };
+        (real == *path && !path.is_hidden()).then(|| Entry {
+            path: real,
+            kind,
+            bytes: meta.len(),
+            changed: changed(&meta),
+            online_only: online_only(&meta),
+        })
+    }
+
     pub fn read(&self, path: &VaultPath) -> Result<Vec<u8>, VaultError> {
         Ok(fs::read(self.resolve(path)?)?)
     }

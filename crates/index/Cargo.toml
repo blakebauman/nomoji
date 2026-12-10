@@ -8,6 +8,12 @@ publish.workspace = true
 [dependencies]
 nomoji-markdown.workspace = true
 nomoji-vault.workspace = true
+tantivy = { version = "0.27.0", default-features = false }
+thiserror.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+proptest = "1"
+tempfile = "3"

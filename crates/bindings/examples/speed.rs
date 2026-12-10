@@ -10,12 +10,25 @@ use std::io;
 use std::path::Path;
 use std::time::Instant;
 
+use nomoji_index::Index;
 use nomoji_turn::Session;
 use nomoji_vault::VaultPath;
 
 const NOTES: u32 = 10_000;
 const FOLDERS: u32 = 100;
 const WORDS: u32 = 4_000;
+
+/// The words are common ones in the vault.
+const SEARCHES: [&str; 8] = [
+    "karo ",
+    "mi ten sul ",
+    "rokami ver ",
+    "\"ka ro\" ",
+    "tag:topic1 daro ",
+    "path:folder ka -ro ",
+    "note 12 ",
+    "file:99 milo ",
+];
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args().collect();
@@ -58,9 +71,46 @@ fn measure(folder: &Path) -> Result<BTreeMap<&'static str, f64>, Box<dyn Error>>
         open.hash = session.save_note(&path, &open.content, open.hash)?;
         saves.push(ms(start));
     }
-    saves.sort_by(f64::total_cmp);
-    results.insert("save a note", saves[saves.len() / 2]);
+    results.insert("save a note", percentile(saves, 50));
+
+    let start = Instant::now();
+    let mut index = Index::build(session.vault(), &|| true)?;
+    results.insert("index a vault", ms(start));
+
+    let start = Instant::now();
+    index.update(&[path].into())?;
+    results.insert("index a saved note", ms(start));
+
+    let mut searches = Vec::new();
+    for query in SEARCHES {
+        // Searching happens on each key press.
+        for (end, _) in query.char_indices().skip(1) {
+            let start = Instant::now();
+            index.search(&query[..end], 50)?;
+            searches.push(ms(start));
+        }
+    }
+    results.insert("search (95th percentile)", percentile(searches, 95));
+
+    let mut backlinks = Vec::new();
+    for number in 0..50 {
+        let path = VaultPath::new(&note(number * 100))?;
+        let start = Instant::now();
+        index.backlinks(&path)?;
+        backlinks.push(ms(start));
+    }
+    results.insert("backlinks (95th percentile)", percentile(backlinks, 95));
+
+    let (from, to) = (VaultPath::new(&note(1))?, VaultPath::new("Elsewhere/New name.md")?);
+    let start = Instant::now();
+    index.plan_move(&from, &to);
+    results.insert("find links to update", ms(start));
     Ok(results)
+}
+
+fn percentile(mut times: Vec<f64>, percent: usize) -> f64 {
+    times.sort_by(f64::total_cmp);
+    times[(times.len() - 1) * percent / 100]
 }
 
 fn ms(start: Instant) -> f64 {

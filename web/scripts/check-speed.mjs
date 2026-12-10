@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 const LIMITS = {
   "open a new vault": 2000,
   "open it again": 2000,
+  "search (95th percentile)": 100,
 };
 /** How much slower than the earlier commit is too slow. */
 const SLOWDOWN = 1.2;
