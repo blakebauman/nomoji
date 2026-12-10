@@ -1,18 +1,19 @@
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { expect, test } from "vitest";
 import { decorate } from "./live-preview";
 import { syntax } from "./syntax";
+import { parsed } from "./testing";
 
 /** What shows on screen: hidden text removed, and `•`, `☐` or `☑` for widgets. */
 function shown(doc: string, cursor: number | null = null): string {
-  const state = EditorState.create({
-    doc,
-    selection: { anchor: cursor ?? 0 },
-    extensions: markdown({ base: markdownLanguage, extensions: syntax }),
-  });
-  ensureSyntaxTree(state, doc.length, 5000);
+  const state = parsed(
+    EditorState.create({
+      doc,
+      selection: { anchor: cursor ?? 0 },
+      extensions: markdown({ base: markdownLanguage, extensions: syntax }),
+    }),
+  );
   let text = "";
   let at = 0;
   decorate(state, [{ from: 0, to: doc.length }], cursor !== null).between(
@@ -30,11 +31,12 @@ function shown(doc: string, cursor: number | null = null): string {
 
 /** The text each style covers. */
 function styled(doc: string): [string, string][] {
-  const state = EditorState.create({
-    doc,
-    extensions: markdown({ base: markdownLanguage, extensions: syntax }),
-  });
-  ensureSyntaxTree(state, doc.length, 5000);
+  const state = parsed(
+    EditorState.create({
+      doc,
+      extensions: markdown({ base: markdownLanguage, extensions: syntax }),
+    }),
+  );
   const found: [string, string][] = [];
   decorate(state, [{ from: 0, to: doc.length }], false).between(
     0,

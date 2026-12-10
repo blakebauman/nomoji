@@ -1,18 +1,19 @@
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { expect, test } from "vitest";
 import { linkAt } from "./links";
 import { syntax } from "./syntax";
+import { parsed } from "./testing";
 
 /** The link at the `^` in `doc`. */
 function at(doc: string) {
   const pos = doc.indexOf("^");
-  const state = EditorState.create({
-    doc: doc.replace("^", ""),
-    extensions: markdown({ base: markdownLanguage, extensions: syntax }),
-  });
-  ensureSyntaxTree(state, doc.length, 5000);
+  const state = parsed(
+    EditorState.create({
+      doc: doc.replace("^", ""),
+      extensions: markdown({ base: markdownLanguage, extensions: syntax }),
+    }),
+  );
   return linkAt(state, pos);
 }
 

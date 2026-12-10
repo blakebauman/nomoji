@@ -1,17 +1,18 @@
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState, type Extension } from "@codemirror/state";
 import { expect, test } from "vitest";
 import { blocks, refreshEmbeds, shownBlocks } from "./blocks";
 import { highlightLines, highlights } from "./highlights";
 import { syntax } from "./syntax";
+import { parsed } from "./testing";
 
 function stateOf(doc: string, extra: Extension = []) {
-  const state = EditorState.create({
-    doc,
-    extensions: [markdown({ base: markdownLanguage, extensions: syntax }), blocks, extra],
-  });
-  ensureSyntaxTree(state, doc.length, 5000);
+  const state = parsed(
+    EditorState.create({
+      doc,
+      extensions: [markdown({ base: markdownLanguage, extensions: syntax }), blocks, extra],
+    }),
+  );
   return state;
 }
 
@@ -45,9 +46,9 @@ test.each(["$$ x $$ and more", "$$\nx", "    $$x$$", "```\n![[a]]\n```", "![[a]]
 
 test("widgets follow edits", () => {
   let state = stateOf("![[a]]\n\ntext");
-  state = state.update({ changes: { from: 0, insert: "new\n\n" } }).state;
+  state = parsed(state.update({ changes: { from: 0, insert: "new\n\n" } }).state);
   expect(found(state)).toEqual([["EmbedWidget", "![[a]]"]]);
-  state = state.update({ changes: { from: 5, insert: "x" } }).state;
+  state = parsed(state.update({ changes: { from: 5, insert: "x" } }).state);
   expect(found(state)).toEqual([]);
 });
 
