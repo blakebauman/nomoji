@@ -32,7 +32,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let app = nomoji_desktop::build(mock_builder(), mock_context(noop_assets()), system)?;
     let webview = WebviewWindowBuilder::new(&app, "main", Default::default()).build()?;
-    for name in ["vault-changed", "sync-failed", "open-progress", "index-changed"] {
+    for name in
+        ["vault-changed", "sync-failed", "open-progress", "index-changed", "history-changed"]
+    {
         app.listen_any(name, move |event| {
             let payload = serde_json::from_str(event.payload()).unwrap_or(Value::Null);
             send(&json!({ "event": name, "payload": payload }));

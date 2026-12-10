@@ -3,9 +3,9 @@
 use std::io;
 
 use nomoji_index::{IndexError, MovePlan};
-use nomoji_turn::{Note, SessionError};
+use nomoji_turn::{Actor, Highlight, Note, Op, RevertPlan, RevertStep, SessionError, TurnRecord};
 use nomoji_vault::{Entry, EntryKind, VaultError, VaultPathError};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -172,6 +172,296 @@ pub struct LinksToUpdate {
 impl From<MovePlan> for LinksToUpdate {
     fn from(plan: MovePlan) -> Self {
         Self { links: count(plan.links), notes: count(plan.edits.len()) }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ActorKind {
+    Human,
+    Agent,
+    External,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct ActorInfo {
+    pub kind: ActorKind,
+    /// Empty for `external`.
+    pub id: String,
+}
+
+impl From<Actor> for ActorInfo {
+    fn from(actor: Actor) -> Self {
+        let (kind, id) = match actor {
+            Actor::Human(id) => (ActorKind::Human, id),
+            Actor::Agent(id) => (ActorKind::Agent, id),
+            Actor::External => (ActorKind::External, String::new()),
+        };
+        Self { kind, id }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TurnStatus {
+    Requested,
+    Granted,
+    Active,
+    Completed,
+    Abandoned,
+    Reverted,
+}
+
+impl From<nomoji_turn::TurnState> for TurnStatus {
+    fn from(state: nomoji_turn::TurnState) -> Self {
+        use nomoji_turn::TurnState as State;
+        match state {
+            State::Requested => Self::Requested,
+            State::Granted => Self::Granted,
+            State::Active => Self::Active,
+            State::Completed => Self::Completed,
+            State::Abandoned => Self::Abandoned,
+            State::Reverted => Self::Reverted,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ChangeKind {
+    Created,
+    Modified,
+    Renamed,
+    Deleted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct FileChange {
+    pub kind: ChangeKind,
+    pub path: String,
+    /// The earlier path, if it was renamed.
+    pub from: Option<String>,
+    /// A unified diff, where it is known and was asked for.
+    pub diff: Option<String>,
+}
+
+impl From<nomoji_turn::Change> for FileChange {
+    fn from(change: nomoji_turn::Change) -> Self {
+        let kind = match change.op {
+            Op::Created => ChangeKind::Created,
+            Op::Modified => ChangeKind::Modified,
+            Op::Renamed => ChangeKind::Renamed,
+            Op::Deleted => ChangeKind::Deleted,
+        };
+        Self { kind, path: change.path, from: change.from, diff: change.diff }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnInfo {
+    pub id: String,
+    pub actor: ActorInfo,
+    pub status: TurnStatus,
+    /// When it began and ended, as RFC 3339.
+    pub started: String,
+    pub completed: Option<String>,
+    /// What an agent was asked to do.
+    pub intent: Option<String>,
+    /// Why it was abandoned.
+    pub reason: Option<String>,
+    /// The turn that this one undid.
+    pub reverts: Option<String>,
+    pub awaits_review: bool,
+    /// The user's reply to it, if no agent has begun on that.
+    pub reply: Option<String>,
+    /// How many files it changed. `changes` may hold fewer.
+    pub files: u32,
+    pub changes: Vec<FileChange>,
+}
+
+impl TurnInfo {
+    /// Holds no more than `limit` of its changes.
+    pub fn new(
+        mut record: TurnRecord,
+        limit: usize,
+        awaits_review: bool,
+        reply: Option<String>,
+    ) -> Self {
+        let files = count(record.changes.len());
+        record.changes.truncate(limit);
+        Self {
+            id: record.turn,
+            actor: record.actor.into(),
+            status: record.state.into(),
+            started: record.started,
+            completed: record.completed,
+            intent: record.intent,
+            reason: record.reason,
+            reverts: record.reverts,
+            awaits_review,
+            reply,
+            files,
+            changes: record.changes.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct TurnPage {
+    /// Newest first.
+    pub turns: Vec<TurnInfo>,
+    /// Whether there are older ones.
+    pub more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct TurnDetails {
+    pub turn: TurnInfo,
+    /// Markdown with frontmatter.
+    pub memo: Option<String>,
+}
+
+/// What reverting a turn would do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct RevertInfo {
+    pub files: Vec<RevertFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RevertFile {
+    pub path: String,
+    /// Identifies what it holds now. `null` if it is gone.
+    pub current: Option<String>,
+    /// Whether it cannot have its old name back.
+    pub name_taken: bool,
+    pub action: RevertAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum RevertAction {
+    Nothing,
+    Trash,
+    Restore {
+        to: String,
+    },
+    /// The user must choose.
+    Conflict {
+        conflict: ConflictKind,
+        to: String,
+        /// Whether there was a file before the turn.
+        existed: bool,
+        /// Empty if the two versions cannot be combined.
+        chunks: Vec<MergeChunk>,
+    },
+    /// The earlier version was not kept.
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ConflictKind {
+    /// The turn's lines have changed since.
+    Edited,
+    /// The turn created the file, which has changed since.
+    EditedSinceCreated,
+    /// The file has been deleted since.
+    Deleted,
+    /// There is now another file there.
+    Replaced,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum MergeChunk {
+    Merged { text: String },
+    Conflict { now: String, after: String, before: String },
+}
+
+impl From<nomoji_turn::Chunk> for MergeChunk {
+    fn from(chunk: nomoji_turn::Chunk) -> Self {
+        match chunk {
+            nomoji_turn::Chunk::Merged(text) => Self::Merged { text },
+            nomoji_turn::Chunk::Conflict { ours, base, theirs } => {
+                Self::Conflict { now: ours, after: base, before: theirs }
+            }
+        }
+    }
+}
+
+impl From<RevertPlan> for RevertInfo {
+    fn from(plan: RevertPlan) -> Self {
+        let action = |step| match step {
+            RevertStep::Nothing => RevertAction::Nothing,
+            RevertStep::Trash => RevertAction::Trash,
+            RevertStep::Restore { to, .. } => RevertAction::Restore { to: to.to_string() },
+            RevertStep::Conflict { kind, to, earlier, chunks } => RevertAction::Conflict {
+                conflict: match kind {
+                    nomoji_turn::Conflict::Edited => ConflictKind::Edited,
+                    nomoji_turn::Conflict::EditedSinceCreated => ConflictKind::EditedSinceCreated,
+                    nomoji_turn::Conflict::Deleted => ConflictKind::Deleted,
+                    nomoji_turn::Conflict::Replaced => ConflictKind::Replaced,
+                },
+                to: to.to_string(),
+                existed: earlier.is_some(),
+                chunks: chunks.into_iter().map(Into::into).collect(),
+            },
+            RevertStep::Unavailable => RevertAction::Unavailable,
+        };
+        let files = plan.files.into_iter().map(|file| RevertFile {
+            path: file.path.to_string(),
+            current: file.current.map(|hash| hash.to_string()),
+            name_taken: file.name_taken,
+            action: action(file.step),
+        });
+        Self { files: files.collect() }
+    }
+}
+
+/// A file as it was in the [`RevertInfo`] that the user saw, and their choice if there is one.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
+pub struct RevertChoice {
+    pub path: String,
+    pub current: Option<String>,
+    pub resolution: Option<RevertResolution>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum RevertResolution {
+    /// Leave the file as it is.
+    Keep,
+    /// Make it as it was before the turn.
+    Earlier,
+    Text {
+        text: String,
+    },
+}
+
+impl From<RevertResolution> for nomoji_turn::Resolution {
+    fn from(resolution: RevertResolution) -> Self {
+        match resolution {
+            RevertResolution::Keep => Self::Keep,
+            RevertResolution::Earlier => Self::Earlier,
+            RevertResolution::Text { text } => Self::Text(text),
+        }
+    }
+}
+
+/// Lines of a note that an agent wrote and the user has not reviewed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct HighlightInfo {
+    pub actor: ActorInfo,
+    /// The first line and the one after the last, counted from 0.
+    pub lines: Vec<(u32, u32)>,
+}
+
+impl From<Highlight> for HighlightInfo {
+    fn from(highlight: Highlight) -> Self {
+        let lines = highlight.lines.into_iter().map(|range| (count(range.start), count(range.end)));
+        Self { actor: highlight.actor.into(), lines: lines.collect() }
     }
 }
 

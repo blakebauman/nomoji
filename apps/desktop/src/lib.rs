@@ -44,6 +44,10 @@ pub struct OpenProgress {
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct IndexChanged {}
 
+/// Turns have begun, ended or been reviewed.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct HistoryChanged {}
+
 /// New vaults with more files and folders than this need the user's confirmation.
 const LARGE_FOLDER: usize = 10_000;
 
@@ -77,8 +81,22 @@ pub fn ipc<R: Runtime>() -> Builder<R> {
             commands::tags,
             commands::backlinks,
             commands::resolve_link,
+            commands::turns,
+            commands::turn_details,
+            commands::unreviewed_turns,
+            commands::accept_turn,
+            commands::reply_to_turn,
+            commands::plan_revert,
+            commands::revert_turn,
+            commands::highlights,
         ])
-        .events(collect_events![VaultChanged, SyncFailed, OpenProgress, IndexChanged])
+        .events(collect_events![
+            VaultChanged,
+            SyncFailed,
+            OpenProgress,
+            IndexChanged,
+            HistoryChanged
+        ])
 }
 
 /// What the app needs from the system, so that tests can replace it.
@@ -102,14 +120,14 @@ pub fn build<R: Runtime>(
     let app = app.invoke_handler(ipc.invoke_handler()).build(context)?;
     ipc.mount_events(&app);
     let handle = app.handle();
-    let (picker, changed, failed, progress, indexed) =
-        (handle.clone(), handle.clone(), handle.clone(), handle.clone(), handle.clone());
+    let [picker, changed, failed, progress, indexed, history] = [(); 6].map(|()| handle.clone());
     let reported = Mutex::new(Instant::now());
     // A window that is closing cannot be told of events, and does not need to be.
     let events = Events {
         changed: Box::new(move |event| drop(event.emit(&changed))),
         failed: Box::new(move |event| drop(event.emit(&failed))),
         indexed: Box::new(move || drop(IndexChanged {}.emit(&indexed))),
+        history: Box::new(move || drop(HistoryChanged {}.emit(&history))),
         progress: Box::new(move |event| {
             let mut reported = reported.lock().unwrap_or_else(PoisonError::into_inner);
             if reported.elapsed() >= PROGRESS_INTERVAL {

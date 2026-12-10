@@ -51,10 +51,28 @@ export const commands = {
 	backlinks: (path: string, options?: InvokeOptions) => typedError<Backlinks, IpcError>(__TAURI_INVOKE("backlinks", { path }, options)),
 	/**  Where a link in the note `from` leads. `null` if that does not exist. */
 	resolveLink: (from: string, target: string, wiki: boolean, options?: InvokeOptions) => typedError<LinkDestination_Serialize | null, IpcError>(__TAURI_INVOKE("resolve_link", { from, target, wiki }, options)),
+	/**  What has happened in the vault or to one file, starting before the turn `before`. */
+	turns: (path: string | null, before: string | null, options?: InvokeOptions) => typedError<TurnPage_Serialize, IpcError>(__TAURI_INVOKE("turns", { path, before }, options)),
+	turnDetails: (id: string, options?: InvokeOptions) => typedError<TurnDetails_Serialize, IpcError>(__TAURI_INVOKE("turn_details", { id }, options)),
+	/**  Agents' turns that the user has yet to review, newest first. */
+	unreviewedTurns: (options?: InvokeOptions) => typedError<TurnInfo_Serialize[], IpcError>(__TAURI_INVOKE("unreviewed_turns", undefined, options)),
+	acceptTurn: (id: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("accept_turn", { id }, options)),
+	/**  Says what an agent should do next. An empty reply withdraws it. */
+	replyToTurn: (id: string, reply: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("reply_to_turn", { id, reply }, options)),
+	/**  What reverting a turn would do. Changes nothing. */
+	planRevert: (id: string, options?: InvokeOptions) => typedError<RevertInfo_Serialize, IpcError>(__TAURI_INVOKE("plan_revert", { id }, options)),
+	/**
+	 *  Reverts a turn. `files` is what `plan_revert` returned, with a choice for each conflict.
+	 *  Returns the files that changed at the last moment, which were left alone.
+	 */
+	revertTurn: (id: string, files: RevertChoice_Deserialize[], options?: InvokeOptions) => typedError<string[], IpcError>(__TAURI_INVOKE("revert_turn", { id, files }, options)),
+	/**  The lines of a note that agents wrote and the user has not reviewed. */
+	highlights: (path: string, options?: InvokeOptions) => typedError<HighlightInfo[], IpcError>(__TAURI_INVOKE("highlights", { path }, options)),
 };
 
 /** Events */
 export const events = {
+	historyChanged: makeEvent<HistoryChanged, HistoryChanged>("history-changed"),
 	indexChanged: makeEvent<IndexChanged, IndexChanged>("index-changed"),
 	openProgress: makeEvent<OpenProgress_Serialize, OpenProgress_Deserialize>("open-progress"),
 	syncFailed: makeEvent<SyncFailed, SyncFailed>("sync-failed"),
@@ -62,6 +80,14 @@ export const events = {
 };
 
 /* Types */
+export type ActorInfo = {
+	kind: ActorKind,
+	/**  Empty for `external`. */
+	id: string,
+};
+
+export type ActorKind = "human" | "agent" | "external";
+
 export type AppInfo = {
 	name: string,
 	version: string,
@@ -74,6 +100,18 @@ export type Backlinks = {
 	/**  Notes that use its name without a link. */
 	unlinked: Mentions[],
 };
+
+export type ChangeKind = "created" | "modified" | "renamed" | "deleted";
+
+export type ConflictKind = 
+/**  The turn's lines have changed since. */
+"edited" | 
+/**  The turn created the file, which has changed since. */
+"editedSinceCreated" | 
+/**  The file has been deleted since. */
+"deleted" | 
+/**  There is now another file there. */
+"replaced";
 
 /**  Text that could not be saved to its note. */
 export type Draft = {
@@ -91,6 +129,36 @@ export type Excerpt = {
 	line: number,
 	parts: Part[],
 };
+
+export type FileChange = FileChange_Serialize | FileChange_Deserialize;
+
+export type FileChange_Deserialize = {
+	kind: ChangeKind,
+	path: string,
+	/**  The earlier path, if it was renamed. */
+	from?: string | null,
+	/**  A unified diff, where it is known and was asked for. */
+	diff?: string | null,
+};
+
+export type FileChange_Serialize = {
+	kind: ChangeKind,
+	path: string,
+	/**  The earlier path, if it was renamed. */
+	from: string | null,
+	/**  A unified diff, where it is known and was asked for. */
+	diff: string | null,
+};
+
+/**  Lines of a note that an agent wrote and the user has not reviewed. */
+export type HighlightInfo = {
+	actor: ActorInfo,
+	/**  The first line and the one after the last, counted from 0. */
+	lines: ([number, number])[],
+};
+
+/**  Turns have begun, ended or been reviewed. */
+export type HistoryChanged = Record<string, never>;
 
 /**  Searches, backlinks and tags may have changed. */
 export type IndexChanged = Record<string, never>;
@@ -139,6 +207,8 @@ export type Mentions = {
 	excerpts: Excerpt[],
 };
 
+export type MergeChunk = { kind: "merged"; text: string } | { kind: "conflict"; now: string; after: string; before: string };
+
 export type NoteContent = {
 	content: string,
 	/**  Identifies this content when saving over it. */
@@ -169,6 +239,72 @@ export type Part = {
 	matched: boolean,
 };
 
+export type RevertAction = { kind: "nothing" } | { kind: "trash" } | { kind: "restore"; to: string } | 
+/**  The user must choose. */
+{ kind: "conflict"; conflict: ConflictKind; to: string; 
+/**  Whether there was a file before the turn. */
+existed: boolean; 
+/**  Empty if the two versions cannot be combined. */
+chunks: MergeChunk[] } | 
+/**  The earlier version was not kept. */
+{ kind: "unavailable" };
+
+/**  A file as it was in the [`RevertInfo`] that the user saw, and their choice if there is one. */
+export type RevertChoice = RevertChoice_Serialize | RevertChoice_Deserialize;
+
+/**  A file as it was in the [`RevertInfo`] that the user saw, and their choice if there is one. */
+export type RevertChoice_Deserialize = {
+	path: string,
+	current?: string | null,
+	resolution?: RevertResolution | null,
+};
+
+/**  A file as it was in the [`RevertInfo`] that the user saw, and their choice if there is one. */
+export type RevertChoice_Serialize = {
+	path: string,
+	current: string | null,
+	resolution: RevertResolution | null,
+};
+
+export type RevertFile = RevertFile_Serialize | RevertFile_Deserialize;
+
+export type RevertFile_Deserialize = {
+	path: string,
+	/**  Identifies what it holds now. `null` if it is gone. */
+	current?: string | null,
+	/**  Whether it cannot have its old name back. */
+	nameTaken: boolean,
+	action: RevertAction,
+};
+
+export type RevertFile_Serialize = {
+	path: string,
+	/**  Identifies what it holds now. `null` if it is gone. */
+	current: string | null,
+	/**  Whether it cannot have its old name back. */
+	nameTaken: boolean,
+	action: RevertAction,
+};
+
+/**  What reverting a turn would do. */
+export type RevertInfo = RevertInfo_Serialize | RevertInfo_Deserialize;
+
+/**  What reverting a turn would do. */
+export type RevertInfo_Deserialize = {
+	files: RevertFile_Deserialize[],
+};
+
+/**  What reverting a turn would do. */
+export type RevertInfo_Serialize = {
+	files: RevertFile_Serialize[],
+};
+
+export type RevertResolution = 
+/**  Leave the file as it is. */
+{ kind: "keep" } | 
+/**  Make it as it was before the turn. */
+{ kind: "earlier" } | { kind: "text"; text: string };
+
 export type SearchResults = {
 	/**  How many notes match. `notes` may hold fewer. */
 	total: number,
@@ -187,6 +323,82 @@ export type TagInfo = {
 	/**  How many notes have it. */
 	count: number,
 };
+
+export type TurnDetails = TurnDetails_Serialize | TurnDetails_Deserialize;
+
+export type TurnDetails_Deserialize = {
+	turn: TurnInfo_Deserialize,
+	/**  Markdown with frontmatter. */
+	memo?: string | null,
+};
+
+export type TurnDetails_Serialize = {
+	turn: TurnInfo_Serialize,
+	/**  Markdown with frontmatter. */
+	memo: string | null,
+};
+
+export type TurnInfo = TurnInfo_Serialize | TurnInfo_Deserialize;
+
+export type TurnInfo_Deserialize = {
+	id: string,
+	actor: ActorInfo,
+	status: TurnStatus,
+	/**  When it began and ended, as RFC 3339. */
+	started: string,
+	completed?: string | null,
+	/**  What an agent was asked to do. */
+	intent?: string | null,
+	/**  Why it was abandoned. */
+	reason?: string | null,
+	/**  The turn that this one undid. */
+	reverts?: string | null,
+	awaitsReview: boolean,
+	/**  The user's reply to it, if no agent has begun on that. */
+	reply?: string | null,
+	/**  How many files it changed. `changes` may hold fewer. */
+	files: number,
+	changes: FileChange_Deserialize[],
+};
+
+export type TurnInfo_Serialize = {
+	id: string,
+	actor: ActorInfo,
+	status: TurnStatus,
+	/**  When it began and ended, as RFC 3339. */
+	started: string,
+	completed: string | null,
+	/**  What an agent was asked to do. */
+	intent: string | null,
+	/**  Why it was abandoned. */
+	reason: string | null,
+	/**  The turn that this one undid. */
+	reverts: string | null,
+	awaitsReview: boolean,
+	/**  The user's reply to it, if no agent has begun on that. */
+	reply: string | null,
+	/**  How many files it changed. `changes` may hold fewer. */
+	files: number,
+	changes: FileChange_Serialize[],
+};
+
+export type TurnPage = TurnPage_Serialize | TurnPage_Deserialize;
+
+export type TurnPage_Deserialize = {
+	/**  Newest first. */
+	turns: TurnInfo_Deserialize[],
+	/**  Whether there are older ones. */
+	more: boolean,
+};
+
+export type TurnPage_Serialize = {
+	/**  Newest first. */
+	turns: TurnInfo_Serialize[],
+	/**  Whether there are older ones. */
+	more: boolean,
+};
+
+export type TurnStatus = "requested" | "granted" | "active" | "completed" | "abandoned" | "reverted";
 
 /**  Other programs changed these paths. */
 export type VaultChanged = {

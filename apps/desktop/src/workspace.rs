@@ -40,8 +40,12 @@ struct Open {
 
 impl Open {
     /// Runs `action`, then has the index read whatever it changed.
-    fn with<T>(&mut self, action: impl FnOnce(&mut Session) -> T) -> T {
+    fn with<T>(&mut self, events: &Events, action: impl FnOnce(&mut Session) -> T) -> T {
+        let history = self.session.history_version();
         let result = action(&mut self.session);
+        if self.session.history_version() != history {
+            (events.history)();
+        }
         self.indexer.add(self.session.take_changed());
         result
     }
@@ -59,6 +63,8 @@ pub struct Events {
     pub progress: Box<dyn Fn(OpenProgress) + Send + Sync>,
     /// Queries may have new results.
     pub indexed: Box<dyn Fn() + Send + Sync>,
+    /// Turns have begun, ended or been reviewed.
+    pub history: Box<dyn Fn() + Send + Sync>,
 }
 
 impl Workspace {
@@ -156,7 +162,7 @@ impl Workspace {
     ) -> Result<T, IpcError> {
         let mut open = lock(&self.open);
         let open = open.as_mut().ok_or_else(IpcError::no_vault)?;
-        open.with(action).map_err(Into::into)
+        open.with(&self.events, action).map_err(Into::into)
     }
 
     /// Asks the index something. Other commands can run meanwhile.
@@ -244,7 +250,7 @@ fn follow(receive: &Receiver<WatchEvent>, target: &Weak<Mutex<Option<Open>>>, ev
         };
         let Some(target) = target.upgrade() else { return };
         let result = match lock(&target).as_mut() {
-            Some(open) => open.with(|session| check(session, changed)),
+            Some(open) => open.with(events, |session| check(session, changed)),
             None => return,
         };
         match result {
@@ -257,6 +263,7 @@ fn follow(receive: &Receiver<WatchEvent>, target: &Weak<Mutex<Option<Open>>>, ev
 
 fn check(session: &mut Session, changed: bool) -> Result<Vec<String>, SessionError> {
     session.end_idle_turn()?;
+    session.tick()?;
     let paths = if changed { session.sync()? } else { Vec::new() };
     Ok(paths.iter().map(ToString::to_string).collect())
 }
@@ -280,6 +287,7 @@ mod tests {
             failed: Box::new(|_| {}),
             progress: Box::new(move |_| progress()),
             indexed: Box::new(|| {}),
+            history: Box::new(|| {}),
         };
         Workspace::new(|_| Ok(()), 2, || None, events)
     }

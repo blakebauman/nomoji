@@ -1,10 +1,13 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use nomoji_bindings::{
-    AppInfo, Backlinks, Draft, EntryInfo, IpcError, LinkDestination, LinksToUpdate, NoteContent,
-    SearchResults, TagInfo, VaultInfo,
+    AppInfo, Backlinks, Draft, EntryInfo, HighlightInfo, IpcError, LinkDestination, LinksToUpdate,
+    NoteContent, RevertChoice, RevertInfo, SearchResults, TagInfo, TurnDetails, TurnInfo, TurnPage,
+    VaultInfo,
 };
 use nomoji_markdown::LinkKind;
+use nomoji_turn::{Session, SessionError, TurnRecord};
 use nomoji_vault::{ContentHash, VaultPath};
 use tauri::State;
 
@@ -13,6 +16,13 @@ use crate::workspace::Workspace;
 
 /// How many notes a search shows.
 const SEARCH_LIMIT: usize = 50;
+
+/// How many turns to show at once.
+const TURN_LIMIT: usize = 50;
+
+/// How many of a turn's files to show in a list, and on its own.
+const LISTED_FILES: usize = 5;
+const SHOWN_FILES: usize = 100;
 
 // `async` runs a command off the UI thread. They all wait on the disk.
 
@@ -239,6 +249,121 @@ pub fn resolve_link(
 pub fn trash_entry(workspace: State<'_, Workspace>, path: String) -> Result<(), IpcError> {
     let path = VaultPath::new(&path)?;
     workspace.with(|session| session.trash_entry(&path))
+}
+
+fn describe(
+    session: &mut Session,
+    record: TurnRecord,
+    limit: usize,
+) -> Result<TurnInfo, SessionError> {
+    let awaits_review = session.awaits_review(&record)?;
+    let reply = session.replies()?.get(&record.turn).cloned();
+    Ok(TurnInfo::new(record, limit, awaits_review, reply))
+}
+
+/// What has happened in the vault or to one file, starting before the turn `before`.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn turns(
+    workspace: State<'_, Workspace>,
+    path: Option<String>,
+    before: Option<String>,
+) -> Result<TurnPage, IpcError> {
+    let path = path.as_deref().map(VaultPath::new).transpose()?;
+    let is_older = |turn: &&TurnRecord| before.as_ref().is_none_or(|before| turn.turn < *before);
+    workspace.with(|session| -> Result<_, SessionError> {
+        let mut turns: Vec<_> = match &path {
+            Some(path) => {
+                let turns = session.turns_of(path)?;
+                turns.iter().filter(is_older).take(TURN_LIMIT + 1).cloned().collect()
+            }
+            None => {
+                let turns = session.turns()?.values().rev();
+                turns.filter(is_older).take(TURN_LIMIT + 1).cloned().collect()
+            }
+        };
+        let more = turns.len() > TURN_LIMIT;
+        turns.truncate(TURN_LIMIT);
+        let turns = turns.into_iter().map(|turn| describe(session, turn, LISTED_FILES));
+        Ok(TurnPage { turns: turns.collect::<Result<_, _>>()?, more })
+    })
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn turn_details(workspace: State<'_, Workspace>, id: String) -> Result<TurnDetails, IpcError> {
+    workspace.with(|session| -> Result<_, SessionError> {
+        let record = session.turn(&id)?;
+        let memo = session.memo(&id)?;
+        Ok(TurnDetails { turn: describe(session, record, SHOWN_FILES)?, memo })
+    })
+}
+
+/// Agents' turns that the user has yet to review, newest first.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn unreviewed_turns(workspace: State<'_, Workspace>) -> Result<Vec<TurnInfo>, IpcError> {
+    workspace.with(|session| -> Result<_, SessionError> {
+        let turns = session.unreviewed_turns()?;
+        turns.into_iter().map(|turn| describe(session, turn, LISTED_FILES)).collect()
+    })
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn accept_turn(workspace: State<'_, Workspace>, id: String) -> Result<(), IpcError> {
+    workspace.with(|session| session.accept_turn(&id))
+}
+
+/// Says what an agent should do next. An empty reply withdraws it.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn reply_to_turn(
+    workspace: State<'_, Workspace>,
+    id: String,
+    reply: String,
+) -> Result<(), IpcError> {
+    workspace.with(|session| session.reply_to_turn(&id, &reply))
+}
+
+/// What reverting a turn would do. Changes nothing.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plan_revert(workspace: State<'_, Workspace>, id: String) -> Result<RevertInfo, IpcError> {
+    Ok(workspace.with(|session| session.plan_revert(&id))?.into())
+}
+
+/// Reverts a turn. `files` is what `plan_revert` returned, with a choice for each conflict.
+/// Returns the files that changed at the last moment, which were left alone.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn revert_turn(
+    workspace: State<'_, Workspace>,
+    id: String,
+    files: Vec<RevertChoice>,
+) -> Result<Vec<String>, IpcError> {
+    let mut seen = Vec::new();
+    let mut resolutions = BTreeMap::new();
+    for RevertChoice { path, current, resolution } in files {
+        let path = VaultPath::new(&path)?;
+        let current = current.map(|hash| hash.parse()).transpose();
+        seen.push((path.clone(), current.map_err(|error| IpcError::invalid(&error))?));
+        resolutions.extend(resolution.map(|resolution| (path, resolution.into())));
+    }
+    let skipped = workspace.with(|session| session.revert(&id, &seen, &resolutions))?;
+    Ok(skipped.iter().map(ToString::to_string).collect())
+}
+
+/// The lines of a note that agents wrote and the user has not reviewed.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn highlights(
+    workspace: State<'_, Workspace>,
+    path: String,
+) -> Result<Vec<HighlightInfo>, IpcError> {
+    let path = VaultPath::new(&path)?;
+    let found = workspace.with(|session| session.highlights(&path))?;
+    Ok(found.into_iter().map(Into::into).collect())
 }
 
 #[cfg(test)]
