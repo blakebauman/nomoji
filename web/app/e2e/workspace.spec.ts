@@ -117,7 +117,9 @@ test("the palette finds and runs commands", async ({ page, vault }) => {
   await command(page, "Move note to a folder");
   await page.getByRole("option", { name: "Folder" }).click();
   await expect.poll(() => read(vault.file("Folder/A.md"))).toBe("one");
+  await expect(row(page, "A")).toHaveAttribute("aria-level", "2");
   await command(page, "Rename note");
+  await expect(page.getByRole("textbox", { name: "New name for A" })).toBeFocused();
   await page.keyboard.type("Z");
   await page.keyboard.press("Enter");
   await expect(tab(page, "Z")).toBeVisible();

@@ -26,7 +26,6 @@
   async function choose({ key }: Item) {
     const path = workspace.activePath;
     if (path !== null) await workspace.move(path, join(key, basename(path)));
-    await workspace.focusEditor();
   }
 </script>
 
