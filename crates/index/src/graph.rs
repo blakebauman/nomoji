@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 
 use nomoji_markdown::{Link, LinkKind, Note};
@@ -30,6 +31,17 @@ pub struct Destination {
     pub line: Option<usize>,
 }
 
+/// Every note, and how they link.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Graph {
+    /// In order, with their tags.
+    pub notes: Vec<(VaultPath, Vec<String>)>,
+    /// What links lead to that does not exist, in order.
+    pub missing: Vec<String>,
+    /// Which are linked, in either direction. A number past the notes is one of `missing`.
+    pub links: Vec<(usize, usize)>,
+}
+
 /// The file `link` leads to from the note `from`.
 pub(crate) fn follow<'a>(
     files: &'a Files,
@@ -40,6 +52,42 @@ pub(crate) fn follow<'a>(
 }
 
 impl Index {
+    pub fn graph(&self) -> Graph {
+        let mut paths: Vec<_> = self.notes.keys().collect();
+        paths.sort();
+        let at: HashMap<_, _> =
+            paths.iter().enumerate().map(|(number, path)| (*path, number)).collect();
+        let mut missing: BTreeMap<String, (String, Vec<usize>)> = BTreeMap::new();
+        let mut links = BTreeSet::new();
+        let mut notes = Vec::with_capacity(paths.len());
+        for (from, path) in paths.iter().enumerate() {
+            let Some(note) = self.notes.get(*path) else { continue };
+            notes.push(((*path).clone(), note.tags.clone()));
+            for link in note.links.iter().filter(|link| !link.target.is_empty()) {
+                match follow(&self.files, link, path) {
+                    // An image isn't a note.
+                    Some(to) => {
+                        if let Some(&to) = at.get(to).filter(|to| **to != from) {
+                            links.insert((from.min(to), from.max(to)));
+                        }
+                    }
+                    None => {
+                        let found = missing.entry(link_name(&link.target));
+                        let name = || (link.target.clone(), Vec::new());
+                        found.or_insert_with(name).1.push(from);
+                    }
+                }
+            }
+        }
+        let mut names = Vec::new();
+        for (name, from) in missing.into_values() {
+            let to = notes.len() + names.len();
+            names.push(name);
+            links.extend(from.into_iter().map(|from| (from, to)));
+        }
+        Graph { notes, missing: names, links: links.into_iter().collect() }
+    }
+
     /// How many links to `path` each other note has.
     pub fn backlink_counts(&self, path: &VaultPath) -> Vec<(VaultPath, usize)> {
         let mut found = Vec::new();
@@ -160,6 +208,24 @@ mod tests {
         }
         let index = Index::build(&Vault::open(dir.path()).unwrap(), &|| true).unwrap();
         (dir, index)
+    }
+
+    #[test]
+    fn the_graph_has_each_link_once() {
+        let notes = [
+            ("a.md", "#t [[b]] [[B|again]] [[a]] ![[i.png]] [[#x]] [[Later]] [x](sub/later.md)"),
+            ("b.md", "[[a]] [[later]] [web](https://example.com)"),
+            ("i.png", ""),
+            ("sub/c.md", "alone"),
+        ];
+        let notes = notes.map(|(name, text)| (name.to_owned(), text.to_owned())).into();
+        let (_dir, index) = vault(&notes);
+        let graph = index.graph();
+        let names: Vec<_> = graph.notes.iter().map(|(path, _)| path.as_str()).collect();
+        assert_eq!(names, ["a.md", "b.md", "sub/c.md"]);
+        assert_eq!(graph.notes[0].1, ["t"]);
+        assert_eq!(graph.missing, ["Later"]);
+        assert_eq!(graph.links, [(0, 1), (0, 3), (1, 3)]);
     }
 
     #[test]

@@ -7,7 +7,7 @@ use std::thread;
 use nomoji_vault::{ContentHash, Vault, VaultError, VaultPath};
 
 use crate::record::EXTENSION;
-use crate::{Change, Op, Session, SessionError, TurnRecord};
+use crate::{Actor, Change, Op, Session, SessionError, TurnRecord};
 
 /// Larger files are not kept, so changes to them cannot be reverted.
 const MAX_KEPT: usize = 4 * 1024 * 1024;
@@ -106,6 +106,26 @@ impl Session {
             }
         }
         Ok(found)
+    }
+
+    /// The agents' last turn on each file that is still there, by where it is now.
+    pub fn agent_touches(&mut self) -> Result<BTreeMap<String, TurnRecord>, SessionError> {
+        let mut found: BTreeMap<String, &TurnRecord> = BTreeMap::new();
+        for turn in self.turns()?.values() {
+            for change in &turn.changes {
+                if let Some(from) = &change.from
+                    && let Some(touch) = found.remove(from)
+                {
+                    found.insert(change.path.clone(), touch);
+                }
+                if change.op == Op::Deleted {
+                    found.remove(&change.path);
+                } else if matches!(turn.actor, Actor::Agent(_)) {
+                    found.insert(change.path.clone(), turn);
+                }
+            }
+        }
+        Ok(found.into_iter().map(|(path, turn)| (path, turn.clone())).collect())
     }
 
     /// Where the file that `change` left is now, according to the turns after `turn`.

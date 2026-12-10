@@ -7,7 +7,7 @@ mod moves;
 mod query;
 mod text;
 
-pub use graph::{Backlinks, Destination};
+pub use graph::{Backlinks, Destination, Graph};
 pub use index::{Index, IndexError};
 pub use moves::{LinkEdit, MovePlan};
 pub use nomoji_markdown::split_frontmatter;

@@ -101,6 +101,10 @@ fn measure(folder: &Path) -> Result<BTreeMap<&'static str, f64>, Box<dyn Error>>
     }
     results.insert("backlinks (95th percentile)", percentile(backlinks, 95));
 
+    let start = Instant::now();
+    serde_json::to_string(&nomoji_bindings::GraphInfo::from(index.graph()))?;
+    results.insert("graph", ms(start));
+
     let (from, to) = (VaultPath::new(&note(1))?, VaultPath::new("Elsewhere/New name.md")?);
     let start = Instant::now();
     index.plan_move(&from, &to);

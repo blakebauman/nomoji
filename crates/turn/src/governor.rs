@@ -979,6 +979,34 @@ mod tests {
         AgentWrite::Delete { path: path(name) }
     }
 
+    #[test]
+    fn knows_what_agents_last_changed() {
+        let mut fixture = Fixture::new();
+        for name in ["a.md", "b.md", "mine.md"] {
+            fixture.session.create_note(&path(name), "").unwrap();
+        }
+        let writes = [
+            vec![edit("a.md", "", "1"), edit("b.md", "", "1"), create("gone.md", "")],
+            vec![edit("a.md", "1", "2")],
+        ];
+        for (agent, writes) in ["one", "two"].into_iter().zip(writes) {
+            let turn = fixture.start(request(agent, "**"));
+            for write in &writes {
+                fixture.session.write_as(&turn, write).unwrap();
+            }
+            let memo = Memo { body: "Done".into(), ..Memo::default() };
+            fixture.session.complete_turn(&turn, &memo).unwrap();
+        }
+        fixture.session.move_entry(&path("b.md"), &path("moved.md"), &[]).unwrap();
+        fixture.session.create_note(&path("b.md"), "").unwrap();
+        fixture.session.trash_entry(&path("gone.md")).unwrap();
+        let found = fixture.session.agent_touches().unwrap();
+        let found: Vec<_> =
+            found.iter().map(|(path, turn)| (path.as_str(), turn.actor.to_string())).collect();
+        let expected = [("a.md", "agent:two"), ("moved.md", "agent:one")];
+        assert_eq!(found, expected.map(|(path, actor)| (path, actor.to_owned())));
+    }
+
     impl Fixture {
         fn new() -> Self {
             let dir = tempfile::tempdir().unwrap();

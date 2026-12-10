@@ -3,8 +3,9 @@ use std::path::Path;
 
 use nomoji_bindings::{
     AgentInfo, AgentSettings, AppInfo, ApprovalInfo, Backlinks, ConnectionInfo, Draft, EntryInfo,
-    HighlightInfo, IpcError, LinkDestination, LinksToUpdate, NoteContent, RevertChoice, RevertInfo,
-    RunInfo, SearchResults, TagInfo, TurnDetails, TurnInfo, TurnPage, VaultInfo,
+    GraphInfo, HighlightInfo, IpcError, LinkDestination, LinksToUpdate, NoteContent, RevertChoice,
+    RevertInfo, RunInfo, SearchResults, TagInfo, TouchInfo, TurnDetails, TurnInfo, TurnPage,
+    VaultInfo,
 };
 use nomoji_markdown::LinkKind;
 use nomoji_turn::{Session, SessionError, TurnRecord};
@@ -233,6 +234,21 @@ pub fn tags(workspace: State<'_, Workspace>) -> Result<Vec<TagInfo>, IpcError> {
 pub fn backlinks(workspace: State<'_, Workspace>, path: String) -> Result<Backlinks, IpcError> {
     let path = VaultPath::new(&path)?;
     Ok(workspace.index(|index| index.backlinks(&path))?.into())
+}
+
+/// Every note, and how they link.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn graph(workspace: State<'_, Workspace>) -> Result<GraphInfo, IpcError> {
+    Ok(workspace.index(|index| Ok(index.graph()))?.into())
+}
+
+/// The last time agents changed each note that they did.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn agent_touches(workspace: State<'_, Workspace>) -> Result<Vec<TouchInfo>, IpcError> {
+    let found = workspace.with_history(|session| session.agent_touches())?;
+    Ok(found.into_iter().map(Into::into).collect())
 }
 
 /// Where a link in the note `from` leads. `null` if that does not exist.

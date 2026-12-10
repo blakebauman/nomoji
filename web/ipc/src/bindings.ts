@@ -49,6 +49,10 @@ export const commands = {
 	tags: (options?: InvokeOptions) => typedError<TagInfo[], IpcError>(__TAURI_INVOKE("tags", undefined, options)),
 	/**  The notes that refer to a note. */
 	backlinks: (path: string, options?: InvokeOptions) => typedError<Backlinks, IpcError>(__TAURI_INVOKE("backlinks", { path }, options)),
+	/**  Every note, and how they link. */
+	graph: (options?: InvokeOptions) => typedError<GraphInfo, IpcError>(__TAURI_INVOKE("graph", undefined, options)),
+	/**  The last time agents changed each note that they did. */
+	agentTouches: (options?: InvokeOptions) => typedError<TouchInfo[], IpcError>(__TAURI_INVOKE("agent_touches", undefined, options)),
 	/**  Where a link in the note `from` leads. `null` if that does not exist. */
 	resolveLink: (from: string, target: string, wiki: boolean, options?: InvokeOptions) => typedError<LinkDestination_Serialize | null, IpcError>(__TAURI_INVOKE("resolve_link", { from, target, wiki }, options)),
 	settings: (options?: InvokeOptions) => typedError<Settings_Serialize, IpcError>(__TAURI_INVOKE("settings", undefined, options)),
@@ -322,6 +326,20 @@ export type FileChange_Serialize = {
 	from: string | null,
 	/**  A unified diff, where it is known and was asked for. */
 	diff: string | null,
+};
+
+/**  Every note, and how they link. */
+export type GraphInfo = {
+	notes: GraphNote[],
+	/**  What links lead to that does not exist. */
+	missing: string[],
+	/**  Which are linked, in either direction. A number past the notes is one of `missing`. */
+	links: ([number, number])[],
+};
+
+export type GraphNote = {
+	path: string,
+	tags: string[],
 };
 
 /**  Lines of a note that an agent wrote and the user has not reviewed. */
@@ -684,6 +702,13 @@ export type TagInfo = {
 export type Theme = 
 /**  As the computer is set. */
 "system" | "light" | "dark";
+
+/**  The last time an agent changed a note. */
+export type TouchInfo = {
+	path: string,
+	actor: ActorInfo,
+	at: string,
+};
 
 export type TurnDetails = TurnDetails_Serialize | TurnDetails_Deserialize;
 

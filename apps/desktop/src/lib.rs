@@ -107,6 +107,8 @@ pub fn ipc<R: Runtime>() -> Builder<R> {
             commands::search,
             commands::tags,
             commands::backlinks,
+            commands::graph,
+            commands::agent_touches,
             commands::resolve_link,
             appearance::settings,
             appearance::save_settings,

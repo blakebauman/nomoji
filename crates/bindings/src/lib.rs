@@ -2,6 +2,7 @@
 
 mod agents;
 mod appearance;
+mod graph;
 mod plugins;
 
 use std::io;
@@ -14,6 +15,7 @@ use specta::Type;
 
 pub use agents::*;
 pub use appearance::*;
+pub use graph::*;
 pub use plugins::*;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
