@@ -87,11 +87,10 @@ test("embeds show notes and images, and keep up with them", async ({ page, vault
   await expect(embed).toContainText("B, Part");
   await expect(embed).toContainText("some text, C");
   await expect(embed).not.toContainText("this");
-  await expect(editor(page).getByRole("img", { name: "pixel.png" })).toHaveJSProperty(
-    "naturalWidth",
-    1,
-  );
-  await expect(editor(page).getByRole("img", { name: "pixel.png" })).toHaveCSS("width", "40px");
+  // The note is also shown in itself.
+  const image = editor(page).getByRole("img", { name: "pixel.png" }).first();
+  await expect(image).toHaveJSProperty("naturalWidth", 1);
+  await expect(image).toHaveCSS("width", "40px");
   await expect(editor(page).getByText("Gone (not found)").first()).toBeVisible();
   // One in itself ends.
   await expect(editor(page).getByText("![[A]]").first()).toBeVisible();

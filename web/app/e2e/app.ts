@@ -46,6 +46,8 @@ class Core {
   }
 
   invoke(cmd: string, args: unknown): Promise<Result> {
+    // The page can still be asking when a test ends.
+    if (!this.#process.stdin?.writable) return Promise.resolve({ error: "the core stopped" });
     const id = this.#next++;
     return new Promise((resolve) => {
       this.#waiting.set(id, resolve);
