@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 
 /** Builds once up front, so that no test spends its time compiling. */
 export default function buildBridge() {
@@ -8,4 +8,5 @@ export default function buildBridge() {
   ] as const) {
     execFileSync("cargo", ["build", "-q", "-p", crate, "--example", example], { stdio: "inherit" });
   }
+  execSync("pnpm --filter @nomoji/plugin-word-count build", { stdio: "inherit" });
 }

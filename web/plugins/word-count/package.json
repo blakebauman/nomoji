@@ -3,8 +3,8 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
   "scripts": {
+    "build": "tsc -p tsconfig.build.json && node -e \"fs.copyFileSync('manifest.json', 'dist/word-count/manifest.json')\"",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
