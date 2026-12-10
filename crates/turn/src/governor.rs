@@ -992,7 +992,8 @@ mod tests {
         for (agent, writes) in ["one", "two"].into_iter().zip(writes) {
             let turn = fixture.start(request(agent, "**"));
             for write in &writes {
-                fixture.session.write_as(&turn, write).unwrap();
+                let wrote = fixture.session.write_as(&turn, write).unwrap();
+                assert_eq!(wrote, crate::Wrote::Done(Vec::new()));
             }
             let memo = Memo { body: "Done".into(), ..Memo::default() };
             fixture.session.complete_turn(&turn, &memo).unwrap();
