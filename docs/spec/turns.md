@@ -36,17 +36,17 @@ Every change to a vault belongs to a turn. Turns are stored as plain files, so o
 }
 ```
 
-| Field | Meaning |
-|---|---|
-| `actor` | `human:<id>`, `agent:<id>` or `external` |
-| `scope` | Globs over vault paths |
-| `state` | `requested`, `granted`, `active`, `completed`, `abandoned` or `reverted` |
-| `completed` | Null until the turn ends |
-| `op` | `created`, `modified`, `renamed` or `deleted` |
-| `from` | The previous path. Only on `renamed` |
-| `before` | Null when `created` |
-| `after` | Null when `deleted` |
-| `diff` | Unified diff from `before` to `after`. Null if either side is not UTF-8, or if the earlier content is unknown |
+| Field       | Meaning                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------- |
+| `actor`     | `human:<id>`, `agent:<id>` or `external`                                                                      |
+| `scope`     | Globs over vault paths                                                                                        |
+| `state`     | `requested`, `granted`, `active`, `completed`, `abandoned` or `reverted`                                      |
+| `completed` | Null until the turn ends                                                                                      |
+| `op`        | `created`, `modified`, `renamed` or `deleted`                                                                 |
+| `from`      | The previous path. Only on `renamed`                                                                          |
+| `before`    | Null when `created`                                                                                           |
+| `after`     | Null when `deleted`                                                                                           |
+| `diff`      | Unified diff from `before` to `after`. Null if either side is not UTF-8, or if the earlier content is unknown |
 
 Paths are relative to the vault and separated by `/`. Hashes cover the file's exact bytes. Several saves to one file in one turn are one change, from the first `before` to the last `after`.
 
@@ -63,10 +63,10 @@ If NOMOJI stops between the steps, the next open compares hashes. A note matchin
 
 Markdown with YAML frontmatter. Required for agent turns, optional for human turns.
 
-| Key | Meaning |
-|---|---|
+| Key                                                        | Meaning                                                |
+| ---------------------------------------------------------- | ------------------------------------------------------ |
 | `turn`, `actor`, `scope`, `started`, `completed`, `status` | As in the change record, with `status` holding `state` |
-| `changes` | List of `{ path, op }` |
-| `links_added` | List of wikilinks |
-| `open_questions` | List of strings |
-| `next` | `{ suggested_actor, reason }` |
+| `changes`                                                  | List of `{ path, op }`                                 |
+| `links_added`                                              | List of wikilinks                                      |
+| `open_questions`                                           | List of strings                                        |
+| `next`                                                     | `{ suggested_actor, reason }`                          |

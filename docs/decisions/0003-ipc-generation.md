@@ -4,11 +4,11 @@ Status: accepted, 2026-12-09
 
 ## Context
 
-The brief has `crates/bindings` generate `packages/ipc` using `tauri-specta`, and also forbids `crates/*` from depending on Tauri. `tauri-specta` depends on Tauri, so one crate cannot do both.
+The brief has `crates/bindings` generate `web/ipc` using `tauri-specta`, and also forbids `crates/*` from depending on Tauri. `tauri-specta` depends on Tauri, so one crate cannot do both.
 
 ## Decision
 
-`crates/bindings` owns the IPC types and depends on `specta` only. `apps/desktop` owns the commands, and its `export-bindings` example writes `packages/ipc/src/bindings.ts`. `pnpm gen:ipc` runs it.
+`crates/bindings` owns the IPC types and depends on `specta` only. `apps/desktop` owns the commands, and its `export-bindings` example writes `web/ipc/src/bindings.ts`. `pnpm gen:ipc` runs it.
 
 ## Consequences
 

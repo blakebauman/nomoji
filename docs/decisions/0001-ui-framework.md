@@ -15,4 +15,4 @@ Use Svelte 5 with TypeScript 6.
 ## Consequences
 
 - `svelte-check` 4.7 supports TypeScript 5 and 6, so the repo stays off TypeScript 7 until it catches up.
-- `packages/editor` stays framework-free, so this choice does not reach the editor.
+- `web/editor` stays framework-free, so this choice does not reach the editor.

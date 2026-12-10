@@ -18,11 +18,11 @@ importers:
         specifier: ^6.0.0
         version: 6.0.3
 
-  apps/desktop/ui:
+  web/app:
     dependencies:
       '@nomoji/ipc':
         specifier: workspace:*
-        version: link:../../../packages/ipc
+        version: link:../ipc
     devDependencies:
       '@playwright/test':
         specifier: ^1.65.2
@@ -46,7 +46,7 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@24.19.4)(vite@8.4.2(@types/node@24.19.4))
 
-  packages/editor:
+  web/editor:
     dependencies:
       '@codemirror/lang-markdown':
         specifier: ^6.5.3
@@ -58,19 +58,19 @@ importers:
         specifier: ^6.44.2
         version: 6.44.2
 
-  packages/ipc:
+  web/ipc:
     dependencies:
       '@tauri-apps/api':
         specifier: ^2.13.0
         version: 2.13.0
 
-  packages/plugin-api: {}
+  web/plugin-api: {}
 
-  plugins/word-count:
+  web/plugins/word-count:
     dependencies:
       '@nomoji/plugin-api':
         specifier: workspace:*
-        version: link:../../packages/plugin-api
+        version: link:../../plugin-api
 
 packages:
 

@@ -1,4 +1,4 @@
-//! Types that cross the IPC boundary. `packages/ipc` is generated from them.
+//! Types that cross the IPC boundary. `web/ipc` is generated from them.
 
 use serde::Serialize;
 use specta::Type;

@@ -9,7 +9,7 @@ fn app_info() -> AppInfo {
     AppInfo::current()
 }
 
-/// Every command the UI can call. Also used to generate `packages/ipc`.
+/// Every command the UI can call. Also used to generate `web/ipc`.
 pub fn ipc() -> Builder<tauri::Wry> {
     Builder::new().commands(collect_commands![app_info])
 }

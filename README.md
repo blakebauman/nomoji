@@ -19,8 +19,10 @@ pnpm dev
 | `pnpm typecheck`          | Check TypeScript and Svelte                                                                  |
 | `pnpm test`               | Rust and Vitest tests                                                                        |
 | `pnpm test:e2e`           | Playwright tests. Run `pnpm --filter @nomoji/ui exec playwright install chromium` once first |
-| `pnpm gen:ipc`            | Regenerate `packages/ipc` after changing a command or an IPC type                            |
-| `pnpm check:ipc`          | Fail if `packages/ipc` is out of date                                                        |
+| `pnpm gen:ipc`            | Regenerate `web/ipc` after changing a command or an IPC type                                 |
+| `pnpm check:ipc`          | Fail if `web/ipc` is out of date                                                             |
 | `pnpm check:architecture` | Fail on a forbidden dependency                                                               |
+
+Rust is in `crates/` (the core) and `apps/desktop/` (the Tauri shell). TypeScript is in `web/`.
 
 Design decisions are in `docs/decisions/` and milestone plans are in `docs/plans/`.

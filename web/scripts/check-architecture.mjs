@@ -1,6 +1,6 @@
 // Enforces the dependency rules between crates and packages. Run with `pnpm check:architecture`.
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 const errors = [];
 
@@ -39,38 +39,44 @@ for (const crate of metadata.packages) {
 
 // The dependencies, of any kind, each package may declare.
 const PACKAGES = {
-  "packages/editor": /^(@codemirror\/|@lezer\/|@nomoji\/ipc$)/,
-  "packages/ipc": /^@tauri-apps\/api$/,
-  "packages/plugin-api": /^$/,
-  "plugins/word-count": /^@nomoji\/plugin-api$/,
+  "web/app": /./,
+  "web/editor": /^(@codemirror\/|@lezer\/|@nomoji\/ipc$)/,
+  "web/ipc": /^@tauri-apps\/api$/,
+  "web/plugin-api": /^$/,
+  "web/plugins/word-count": /^@nomoji\/plugin-api$/,
 };
 
-for (const group of ["packages", "plugins"]) {
-  for (const entry of readdirSync(group)) {
-    const dir = `${group}/${entry}`;
-    if (!existsSync(`${dir}/package.json`)) continue;
-    const allowed = PACKAGES[dir];
-    if (!allowed) {
-      errors.push(`package ${dir} is not in the agreed layout`);
-      continue;
-    }
-    const manifest = JSON.parse(readFileSync(`${dir}/package.json`, "utf8"));
-    const dependencies = {
-      ...manifest.dependencies,
-      ...manifest.peerDependencies,
-      ...manifest.devDependencies,
-    };
-    for (const name of Object.keys(dependencies)) {
-      if (!allowed.test(name)) errors.push(`package ${dir} must not depend on ${name}`);
-    }
+// All TypeScript lives in `web/`: docs/decisions/0004-web-directory.md.
+const tracked = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], {
+  encoding: "utf8",
+  maxBuffer: 64 * 1024 * 1024,
+}).split("\n");
+for (const file of tracked) {
+  if (file.startsWith("web/") || !existsSync(file)) continue;
+  if (/\.([cm]?[jt]sx?|svelte|css|html)$/.test(file)) errors.push(`${file} must live in web/`);
+}
+
+for (const file of tracked) {
+  if (!file.startsWith("web/") || !file.endsWith("/package.json") || !existsSync(file)) continue;
+  const dir = file.slice(0, -"/package.json".length);
+  const allowed = PACKAGES[dir];
+  if (!allowed) {
+    errors.push(`package ${dir} is not in the agreed layout`);
+    continue;
+  }
+  const manifest = JSON.parse(readFileSync(file, "utf8"));
+  const dependencies = {
+    ...manifest.dependencies,
+    ...manifest.peerDependencies,
+    ...manifest.devDependencies,
+  };
+  for (const name of Object.keys(dependencies)) {
+    if (!allowed.test(name)) errors.push(`package ${dir} must not depend on ${name}`);
   }
 }
 
 // Only `turn` may call the vault write functions: docs/decisions/0002-vault-write-boundary.md.
-const sources = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "*.rs"], {
-  encoding: "utf8",
-});
-for (const file of sources.split("\n").filter(Boolean)) {
+for (const file of tracked.filter((path) => path.endsWith(".rs"))) {
   if (file.startsWith("crates/turn/") || !existsSync(file)) continue;
   if (readFileSync(file, "utf8").includes("disallowed_methods")) {
     errors.push(`${file} must not override clippy::disallowed_methods`);

@@ -8,7 +8,7 @@ Vault write functions must not be callable outside `turn`. Rust visibility stops
 
 ## Decision
 
-`vault` write functions are `pub`, and Clippy's `disallowed-methods` lists each one. `turn` allows the lint at its single call site. CI runs `clippy -D warnings`, and `scripts/check-architecture.mjs` fails if any other crate allows that lint.
+`vault` write functions are `pub`, and Clippy's `disallowed-methods` lists each one. `turn` allows the lint at its single call site. CI runs `clippy -D warnings`, and `web/scripts/check-architecture.mjs` fails if any other crate allows that lint.
 
 ## Alternatives
 
