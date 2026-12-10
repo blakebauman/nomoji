@@ -1,0 +1,13 @@
+{
+  "name": "@nomoji/plugin-word-count",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@nomoji/plugin-api": "workspace:*"
+  }
+}

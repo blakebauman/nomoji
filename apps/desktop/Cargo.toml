@@ -1,0 +1,25 @@
+[package]
+name = "nomoji-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "nomoji-desktop"
+
+[lib]
+name = "nomoji_desktop"
+
+[dependencies]
+nomoji-bindings.workspace = true
+specta.workspace = true
+tauri.workspace = true
+tauri-specta.workspace = true
+
+[dev-dependencies]
+specta-typescript.workspace = true
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[lints]
+workspace = true

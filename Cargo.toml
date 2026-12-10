@@ -1,0 +1,32 @@
+[workspace]
+members = ["apps/desktop", "crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+[workspace.dependencies]
+nomoji-vault = { path = "crates/vault" }
+nomoji-markdown = { path = "crates/markdown" }
+nomoji-index = { path = "crates/index" }
+nomoji-turn = { path = "crates/turn" }
+nomoji-agents = { path = "crates/agents" }
+nomoji-bindings = { path = "crates/bindings" }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+# specta 2 is a release candidate: see docs/decisions/0003-ipc-generation.md.
+specta = { version = "=2.0.0-rc.28", features = ["derive", "function"] }
+specta-typescript = "=0.0.15"
+tauri = "2.13"
+tauri-build = "2.8"
+tauri-specta = { version = "=2.0.0-rc.29", features = ["typescript"] }

@@ -1,0 +1,13 @@
+{
+  "name": "@nomoji/ipc",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/bindings.ts",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0"
+  }
+}

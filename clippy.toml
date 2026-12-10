@@ -1,0 +1,4 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+# Each `vault` write function is listed here: see docs/decisions/0002-vault-write-boundary.md.
+disallowed-methods = []

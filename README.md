@@ -1,0 +1,26 @@
+# NOMOJI
+
+A local-first markdown knowledge base where people and AI agents work in the same vault. The repository is at milestone M0: the app opens a window and has no features yet.
+
+## Develop
+
+You need Node 24 or later, pnpm 10, Rust (the version in `rust-toolchain.toml` installs itself through rustup), and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
+
+```sh
+pnpm install
+pnpm dev
+```
+
+| Command                   | What it does                                                                                 |
+| ------------------------- | -------------------------------------------------------------------------------------------- |
+| `pnpm dev`                | Open the app with hot reload                                                                 |
+| `pnpm build`              | Build an installable app                                                                     |
+| `pnpm lint`               | Biome, rustfmt and Clippy                                                                    |
+| `pnpm typecheck`          | Check TypeScript and Svelte                                                                  |
+| `pnpm test`               | Rust and Vitest tests                                                                        |
+| `pnpm test:e2e`           | Playwright tests. Run `pnpm --filter @nomoji/ui exec playwright install chromium` once first |
+| `pnpm gen:ipc`            | Regenerate `packages/ipc` after changing a command or an IPC type                            |
+| `pnpm check:ipc`          | Fail if `packages/ipc` is out of date                                                        |
+| `pnpm check:architecture` | Fail on a forbidden dependency                                                               |
+
+Design decisions are in `docs/decisions/` and milestone plans are in `docs/plans/`.

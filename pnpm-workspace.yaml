@@ -1,0 +1,4 @@
+packages:
+  - apps/desktop/ui
+  - packages/*
+  - plugins/*
