@@ -66,8 +66,21 @@ pub struct Session {
     base: Base,
     /// Outside changes not yet returned by `sync`.
     unreported: BTreeSet<VaultPath>,
+    /// Every change not yet returned by `take_changed`.
+    changed: BTreeSet<VaultPath>,
     trash: Trash,
     _lock: File,
+    #[cfg(test)]
+    writes_before_crash: Option<usize>,
+}
+
+/// New text for a note.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edit {
+    pub path: VaultPath,
+    /// What the note must hold.
+    pub expected: ContentHash,
+    pub content: String,
 }
 
 /// The turn being written, saved before it changes any file. If NOMOJI stops part-way, the next
@@ -137,13 +150,17 @@ impl Session {
             editing: None,
             base,
             unreported: BTreeSet::new(),
+            changed: BTreeSet::new(),
             trash,
             _lock: lock,
+            #[cfg(test)]
+            writes_before_crash: None,
         };
         session.recover()?;
         session.record_outside_with(on_progress)?;
         // Whoever opened the vault has yet to read it.
         session.unreported.clear();
+        session.changed.clear();
         // Keep the file times it learned, so the next open need not read every file.
         session.base.save(&session.vault)?;
         Ok(session)
@@ -222,6 +239,7 @@ impl Session {
             return Err(error.into());
         }
         self.base.put(&self.vault, path, after);
+        self.changed.insert(path.clone());
         self.editing = Some(HumanTurn { path: path.clone(), record, original, last_edit: now });
         Ok(hash)
     }
@@ -288,7 +306,9 @@ impl Session {
             vault.create(path, bytes)?;
             base.put(vault, path, bytes);
             Ok(())
-        })
+        })?;
+        self.changed.insert(path.clone());
+        Ok(())
     }
 
     /// Creates a folder. Folders are not files, so this is not a turn.
@@ -296,33 +316,103 @@ impl Session {
         Ok(self.vault.create_folder(path)?)
     }
 
-    /// Moves a note or a folder, as a turn of its own. The human's leases move with it.
-    pub fn move_entry(&mut self, from: &VaultPath, to: &VaultPath) -> Result<(), SessionError> {
+    /// Moves a note or a folder and makes `edits` to other notes or the ones moved, all in a turn
+    /// of its own. The human's leases move with it. Returns the notes that another program changed
+    /// at the last moment, which were not edited.
+    pub fn move_entry(
+        &mut self,
+        from: &VaultPath,
+        to: &VaultPath,
+        edits: &[Edit],
+    ) -> Result<Vec<VaultPath>, SessionError> {
         self.record_outside()?;
+        self.end_turn()?;
+        let moved = |path: &VaultPath| {
+            // Both halves are valid paths, so the result is too.
+            within(from, path).and_then(|rest| VaultPath::new(&format!("{to}{rest}")).ok())
+        };
         let mut moves = Vec::new();
         for source in self.writable_files(from)? {
-            // Both halves are valid paths, so the result is too.
-            let rest = within(from, &source).unwrap_or_default();
-            if let Ok(target) = VaultPath::new(&format!("{to}{rest}")) {
+            if let Some(target) = moved(&source) {
                 moves.push((source, target));
             }
         }
         let mut changes = Vec::new();
+        for Edit { path, expected, content } in edits {
+            self.check_writable(path)?;
+            let before = self.vault.read(path)?;
+            if ContentHash::of(&before) != *expected {
+                return Err(VaultError::Stale(path.clone()).into());
+            }
+            let change = match moved(path) {
+                Some(target) => {
+                    Change::renamed_and_modified(path, &target, &before, content.as_bytes())
+                }
+                None => Change::modified(path, &before, content.as_bytes()),
+            };
+            changes.push(change);
+        }
+
+        let mut record = self.start_turn(self.human.clone());
         for (source, target) in &moves {
             let version = FileVersion::of(&self.vault.read(source)?);
-            changes.push(Change::renamed(source, target, version));
+            record.set_change(Change::renamed(source, target, version));
         }
-        self.single_turn(changes, |vault, base| {
-            vault.rename(from, to)?;
-            moves.iter().for_each(|(source, target)| base.rename(source, target));
-            Ok(())
-        })?;
+        // An empty folder has nothing to record.
+        if !moves.is_empty() {
+            self.before_write();
+            self.begin(&record, None)?;
+        }
+        self.before_write();
+        if let Err(error) = self.vault.rename(from, to) {
+            // As in `save_note`.
+            let _ = self.discard(&record);
+            return Err(error.into());
+        }
         for (source, target) in &moves {
+            self.base.rename(source, target);
             if let Some(holder) = self.leases.remove(&lease_key(source)) {
                 self.leases.insert(lease_key(target), holder);
             }
         }
-        Ok(())
+        self.changed.extend(moves.into_iter().flat_map(|(source, target)| [source, target]));
+
+        let mut skipped = Vec::new();
+        if !changes.is_empty() {
+            let only_moved = record.clone();
+            changes.into_iter().for_each(|change| record.set_change(change));
+            self.before_write();
+            self.begin(&record, Some(&only_moved))?;
+            for Edit { path, expected, content } in edits {
+                let path = moved(path).unwrap_or_else(|| path.clone());
+                self.before_write();
+                if self.vault.replace(&path, content.as_bytes(), *expected).is_ok() {
+                    self.base.put(&self.vault, &path, content.as_bytes());
+                    self.changed.insert(path);
+                    continue;
+                }
+                record.changes.retain(|change| change.path != path.as_str());
+                let earlier = only_moved.changes.iter().find(|change| change.path == path.as_str());
+                record.changes.extend(earlier.cloned());
+                skipped.push(path);
+            }
+        }
+        self.before_write();
+        if record.changes.is_empty() {
+            self.discard(&record)?;
+        } else {
+            self.complete(&mut record)?;
+        }
+        Ok(skipped)
+    }
+
+    /// Where tests stop, as a crash would.
+    fn before_write(&mut self) {
+        #[cfg(test)]
+        if let Some(left) = &mut self.writes_before_crash {
+            assert!(*left > 0, "crashed on purpose");
+            *left -= 1;
+        }
     }
 
     /// Moves a note or a folder to the trash, as a turn of its own.
@@ -338,8 +428,9 @@ impl Session {
             files.iter().for_each(|file| base.remove(vault, file));
             Ok(())
         })?;
-        for file in &files {
-            self.leases.remove(&lease_key(file));
+        for file in files {
+            self.leases.remove(&lease_key(&file));
+            self.changed.insert(file);
         }
         Ok(())
     }
@@ -351,15 +442,20 @@ impl Session {
             if entry.kind != EntryKind::File || within(path, &entry.path).is_none() {
                 continue;
             }
-            match self.lease_holder(&entry.path) {
-                Some(holder) if *holder != self.human => {
-                    let holder = holder.clone();
-                    return Err(SessionError::LeaseHeld { path: entry.path, holder });
-                }
-                _ => files.push(entry.path),
-            }
+            self.check_writable(&entry.path)?;
+            files.push(entry.path);
         }
         Ok(files)
+    }
+
+    /// Fails if another actor is editing `path`.
+    fn check_writable(&self, path: &VaultPath) -> Result<(), SessionError> {
+        match self.lease_holder(path) {
+            Some(holder) if *holder != self.human => {
+                Err(SessionError::LeaseHeld { path: path.clone(), holder: holder.clone() })
+            }
+            _ => Ok(()),
+        }
     }
 
     pub fn lease_holder(&self, path: &VaultPath) -> Option<&Actor> {
@@ -499,6 +595,10 @@ impl Session {
             return Ok(false);
         }
         if let Some(from) = change.from.as_deref().and_then(|from| VaultPath::new(from).ok()) {
+            // Another file just like it was in the way.
+            if self.vault.find(&from).is_some() {
+                return Ok(false);
+            }
             self.base.rename(&from, &path);
         }
         self.base.put(&self.vault, &path, &bytes);
@@ -510,6 +610,11 @@ impl Session {
     pub fn sync(&mut self) -> Result<Vec<VaultPath>, SessionError> {
         self.record_outside()?;
         Ok(std::mem::take(&mut self.unreported).into_iter().collect())
+    }
+
+    /// The files that anyone has changed, created or removed since the last call.
+    pub fn take_changed(&mut self) -> BTreeSet<VaultPath> {
+        std::mem::take(&mut self.changed)
     }
 
     fn record_outside(&mut self) -> Result<(), SessionError> {
@@ -542,6 +647,7 @@ impl Session {
         self.store(&record)?;
         self.base.accept(&self.vault, &changes);
         self.base.save(&self.vault)?;
+        self.changed.extend(touched.iter().cloned());
         self.unreported.extend(touched);
         Ok(())
     }
@@ -775,7 +881,7 @@ mod tests {
             Err(SessionError::LeaseHeld { holder: Actor::Agent(_), .. })
         ));
         assert!(matches!(
-            f.session.move_entry(&path("a.md"), &path("b.md")),
+            f.session.move_entry(&path("a.md"), &path("b.md"), &[]),
             Err(SessionError::LeaseHeld { .. })
         ));
         let hash = ContentHash::of(b"one");
@@ -794,7 +900,7 @@ mod tests {
         f.write("older.md", "untouched");
         f.edit("old/a.md", "edited");
         f.wait(SignedDuration::from_secs(1));
-        f.session.move_entry(&path("old"), &path("new/place")).unwrap();
+        f.session.move_entry(&path("old"), &path("new/place"), &[]).unwrap();
 
         let [edit, moved] = &f.records()[..] else { panic!("expected two turns") };
         assert_eq!((edit.state, moved.state), (TurnState::Completed, TurnState::Completed));
@@ -838,7 +944,7 @@ mod tests {
         let note = session.open_note(&path("a.md")).unwrap();
         session.save_note(&path("a.md"), "two", note.hash).unwrap();
         session.create_note(&path("b.md"), "b").unwrap();
-        session.move_entry(&path("b.md"), &path("c.md")).unwrap();
+        session.move_entry(&path("b.md"), &path("c.md"), &[]).unwrap();
         assert_eq!(session.sync().unwrap(), []);
         drop(session);
         assert_eq!(Session::open(dir.path()).unwrap().sync().unwrap(), []);
@@ -1106,6 +1212,82 @@ mod tests {
         }
     }
 
+    /// Stops a move after `writes` of its writes. Returns whether it finished anyway.
+    fn crash_moving(f: &mut Fixture, from: &str, to: &str, edits: &[Edit], writes: usize) -> bool {
+        f.session.writes_before_crash = Some(writes);
+        let session = std::panic::AssertUnwindSafe(&mut f.session);
+        let moving = move || { session }.0.move_entry(&path(from), &path(to), edits).is_ok();
+        let finished = std::panic::catch_unwind(moving);
+        f.session.writes_before_crash = None;
+        f.crash();
+        finished.unwrap_or(false)
+    }
+
+    fn edit_of(name: &str, before: &str, after: &str) -> Edit {
+        let expected = ContentHash::of(before.as_bytes());
+        Edit { path: path(name), expected, content: after.into() }
+    }
+
+    #[test]
+    fn a_move_and_its_edits_are_one_turn() {
+        let mut f = Fixture::new();
+        f.write("a.md", "[[a]]\n");
+        f.write("b.md", "[[a]]\n");
+        f.session.sync().unwrap();
+        f.session.take_changed();
+        f.session.open_note(&path("b.md")).unwrap();
+        let edits = ["a.md", "b.md"].map(|name| edit_of(name, "[[a]]\n", "[[x]]\n"));
+        assert_eq!(f.session.move_entry(&path("a.md"), &path("x.md"), &edits).unwrap(), []);
+        assert_eq!((f.read("x.md"), f.read("b.md")), ("[[x]]\n".into(), "[[x]]\n".into()));
+        let [record] = &f.records()[..] else { panic!("expected one turn") };
+        let diff = Some("@@ -1 +1 @@\n-[[a]]\n+[[x]]\n");
+        assert_eq!(summary(record), [(Op::Renamed, "x.md", diff), (Op::Modified, "b.md", diff)]);
+        assert_eq!(f.session.sync().unwrap(), []);
+        assert_eq!(f.session.take_changed(), ["a.md", "b.md", "x.md"].map(path).into());
+    }
+
+    #[test]
+    fn a_move_whose_edits_are_out_of_date_does_nothing() {
+        let mut f = Fixture::new();
+        f.write("a.md", "a");
+        f.write("b.md", "newer");
+        let edits = [edit_of("b.md", "older", "lost")];
+        let error = f.session.move_entry(&path("a.md"), &path("x.md"), &edits).unwrap_err();
+        assert!(matches!(error, SessionError::Vault(VaultError::Stale(_))));
+        assert_eq!((f.read("a.md"), f.read("b.md")), ("a".into(), "newer".into()));
+        assert_eq!(f.records().len(), 0);
+    }
+
+    #[test]
+    fn an_interrupted_move_records_only_what_happened() {
+        for writes in 0.. {
+            let mut f = Fixture::new();
+            f.write("a.md", "a\n");
+            f.write("b.md", "b\n");
+            f.write("c.md", "c\n");
+            f.session.sync().unwrap();
+            let external = f.external().len();
+            let edits = ["a.md", "b.md", "c.md"]
+                .map(|name| edit_of(name, &name.replace(".md", "\n"), &format!("new {name}")));
+            let finished = crash_moving(&mut f, "a.md", "x.md", &edits, writes);
+            // Nothing is mistaken for another program's change.
+            assert_eq!(f.external().len(), external, "{writes}");
+            let moved = f.dir.path().join("x.md").exists();
+            assert_eq!(f.records().len(), usize::from(moved), "{writes}");
+            let recorded = f.records().first().map_or(0, |record| {
+                record.changes.iter().filter(|change| change.before != change.after).count()
+            });
+            let files = ["x.md", "b.md", "c.md"].into_iter();
+            let on_disk =
+                files.filter(|n| *n != "x.md" || moved).filter(|n| f.read(n).starts_with("new"));
+            assert_eq!(recorded, on_disk.count(), "{writes}");
+            if finished {
+                assert_eq!(recorded, 3);
+                return;
+            }
+        }
+    }
+
     mod replay {
         use std::collections::BTreeMap;
 
@@ -1126,6 +1308,8 @@ mod tests {
             Idle,
             Crash,
             CrashSaving(usize, u8, bool),
+            /// Moves the first and edits that and the third, perhaps stopping part-way.
+            MoveAndEdit(usize, usize, usize, u8, usize),
         }
 
         const NAMES: [&str; 4] = ["a.md", "b.md", "f/a.md", "f/b.md"];
@@ -1146,6 +1330,8 @@ mod tests {
                 1 => Just(Step::Crash),
                 1 => (name(), text(), any::<bool>())
                     .prop_map(|(n, t, w)| Step::CrashSaving(n, t, w)),
+                2 => (name(), name(), name(), text(), 0..8usize)
+                    .prop_map(|(a, b, c, t, w)| Step::MoveAndEdit(a, b, c, t, w)),
             ]
         }
 
@@ -1162,7 +1348,18 @@ mod tests {
                     let _ = f.session.create_note(&path(NAMES[n]), &t.to_string());
                 }
                 Step::Move(a, b) => {
-                    let _ = f.session.move_entry(&path(NAMES[a]), &path(NAMES[b]));
+                    let _ = f.session.move_entry(&path(NAMES[a]), &path(NAMES[b]), &[]);
+                }
+                Step::MoveAndEdit(a, b, c, t, writes) => {
+                    f.session.sync().unwrap();
+                    let notes = BTreeSet::from([NAMES[a], NAMES[c]]);
+                    let exists = |name: &&str| f.dir.path().join(name).exists();
+                    let edits: Vec<_> = notes
+                        .into_iter()
+                        .filter(exists)
+                        .map(|name| edit_of(name, &f.read(name), &format!("edited {t}")))
+                        .collect();
+                    crash_moving(f, NAMES[a], NAMES[b], &edits, writes);
                 }
                 Step::Trash(n) => {
                     let _ = f.session.trash_entry(&path(NAMES[n]));

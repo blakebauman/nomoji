@@ -48,7 +48,7 @@ Every change to a vault belongs to a turn. Turns are stored as plain files, so o
 | `after`     | Null when `deleted`                                                                                           |
 | `diff`      | Unified diff from `before` to `after`. Null if either side is not UTF-8, or if the earlier content is unknown |
 
-Paths are relative to the vault and separated by `/`. Hashes cover the file's exact bytes. Several saves to one file in one turn are one change, from the first `before` to the last `after`.
+Paths are relative to the vault and separated by `/`. Hashes cover the file's exact bytes. Several saves to one file in one turn are one change, from the first `before` to the last `after`. A file that was moved and edited in one turn is one `renamed` change whose `before` and `after` differ.
 
 Readers must reject a `format` they do not know and ignore fields they do not know.
 

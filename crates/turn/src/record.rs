@@ -149,6 +149,16 @@ impl Change {
         }
     }
 
+    pub(crate) fn renamed_and_modified(
+        from: &VaultPath,
+        to: &VaultPath,
+        before: &[u8],
+        after: &[u8],
+    ) -> Self {
+        let from = Some(from.to_string());
+        Self { op: Op::Renamed, from, ..Self::modified(to, before, after) }
+    }
+
     pub(crate) fn deleted(path: &VaultPath, before: Side<'_>) -> Self {
         Self::new(Op::Deleted, path, Some(before), None)
     }

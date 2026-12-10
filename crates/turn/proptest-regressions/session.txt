@@ -10,3 +10,5 @@ cc c3e05c9b1c471106687b651db59a9092d51a2f561d8654b67a541868481ece9e # shrinks to
 cc 5dbd87ca84541c7c3d1dfdf89aef2002967c990c82dfb4484990f746b733da7f # shrinks to steps = [Edit(1, 1), Create(2, 2), Sync, Sync, Edit(2, 1), Edit(1, 1), OutsideWrite(3, 1), CrashSaving(2, 1, true), OutsideWrite(2, 0), Edit(1, 2)]
 cc 17b16cd386a6115bca14dbaf5e03091f6f7ae188b1f9f33bfb8044b12f8ec48f # shrinks to steps = [Create(1, 2), Create(2, 0), Edit(2, 2), OutsideMove(2, 2), OutsideWrite(1, 2), OutsideDelete(1), CrashSaving(0, 2, false), OutsideWrite(1, 1), Crash, Crash, Edit(2, 2), Crash, Idle, Edit(1, 0), CrashSaving(2, 0, false), Edit(0, 2)]
 cc d27b8a1beb7979e2b5c9606915cffadd219bb3c48abe4ca18cdf88d2c97e3c4a # shrinks to steps = [OutsideWrite(1, 2), Edit(1, 0), OutsideWrite(2, 0), Sync, OutsideDelete(1), Crash]
+cc e8179ebc27517448b0f133c0dd7360c8cd47807fb113982cf0225583fc5d1547 # shrinks to steps = [OutsideWrite(1, 0), Edit(0, 0), MoveAndEdit(1, 2, 0, 0, 1)]
+cc 65f43306b5bdab282048ca100e7846ce91a032f0fbf421f83cc4b735efa40ccf # shrinks to steps = [Create(2, 0), OutsideWrite(1, 1), OutsideWrite(0, 0), Edit(2, 1), MoveAndEdit(2, 1, 0, 0, 1)]

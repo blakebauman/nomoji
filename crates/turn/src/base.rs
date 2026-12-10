@@ -72,8 +72,12 @@ impl Base {
     /// of its content, which is made only after a write.
     pub fn accepted(&self, vault: &Vault, change: &Change) -> bool {
         let Some(after) = &change.after else { return false };
+        if change.from.as_ref().is_some_and(|from| self.files.contains_key(from)) {
+            return false;
+        }
         self.files.get(&change.path).is_some_and(|known| known.version == *after)
-            || self.content(vault, &after.sha256).is_some()
+            // Moving a file leaves its content the same, so the copy would be there anyway.
+            || change.before != change.after && self.content(vault, &after.sha256).is_some()
     }
 
     /// Accepts `change` without reading the disk.

@@ -170,7 +170,8 @@ pub fn move_entry(
     to: String,
 ) -> Result<(), IpcError> {
     let (from, to) = (VaultPath::new(&from)?, VaultPath::new(&to)?);
-    workspace.with(|session| session.move_entry(&from, &to))
+    workspace.with(|session| session.move_entry(&from, &to, &[]))?;
+    Ok(())
 }
 
 #[tauri::command(async)]
