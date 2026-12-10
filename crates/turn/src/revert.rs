@@ -107,9 +107,44 @@ impl Session {
         let mut files = Vec::new();
         for (change, place) in record.changes.iter().zip(&places) {
             if let Ok(path) = VaultPath::new(&change.path) {
-                files.push(self.plan_file(change, place.clone(), path)?);
+                files.push((change.op, self.plan_file(change, place.clone(), path)?));
             }
         }
+        // One that the turn deleted may have given its name to another that the turn changed. Then
+        // they are one file, and what is in it may be all that is left of the first.
+        let deleted = |op: Op, file: &RevertFile| op == Op::Deleted && file.current.is_some();
+        let names: Vec<_> = files
+            .iter()
+            .filter(|(op, file)| deleted(*op, file))
+            .map(|(_, file)| file.path.clone())
+            .collect();
+        let shared: Vec<_> = files
+            .iter()
+            .filter(|(op, file)| *op != Op::Deleted && names.contains(&file.path))
+            .map(|(_, file)| file.path.clone())
+            .collect();
+        files.retain(|(op, file)| !(deleted(*op, file) && shared.contains(&file.path)));
+        let files = files.into_iter().map(|(_, mut file)| {
+            if shared.contains(&file.path) {
+                file.step = match file.step {
+                    RevertStep::Trash => RevertStep::Conflict {
+                        kind: Conflict::EditedSinceCreated,
+                        to: file.path.clone(),
+                        earlier: None,
+                        chunks: Vec::new(),
+                    },
+                    RevertStep::Restore { to, content } => RevertStep::Conflict {
+                        kind: Conflict::Edited,
+                        to,
+                        earlier: content,
+                        chunks: Vec::new(),
+                    },
+                    step => step,
+                };
+            }
+            file
+        });
+        let files = files.collect();
         Ok(RevertPlan { turn: id.to_owned(), files })
     }
 
@@ -640,6 +675,21 @@ mod tests {
         for name in ["a.md", "b.md"] {
             assert_eq!(f.read(name).as_deref(), Some("another\n"));
         }
+        f.check_records();
+    }
+
+    #[test]
+    fn two_files_that_became_one_are_not_reverted_without_asking() {
+        let mut f = Fixture::new();
+        f.create("a.md", "first\n");
+        f.create("f/b.md", "second\n");
+        fs::rename(f.dir.path().join("f/b.md"), f.dir.path().join("a.md")).unwrap();
+        f.session.sync().unwrap();
+        let turn = f.last();
+        f.rename("a.md", "f/b.md");
+        assert_eq!(f.conflicts(&turn), [Conflict::Edited]);
+        f.revert(&turn, &Resolution::Keep).unwrap();
+        assert_eq!(f.read("f/b.md").as_deref(), Some("second\n"));
         f.check_records();
     }
 
