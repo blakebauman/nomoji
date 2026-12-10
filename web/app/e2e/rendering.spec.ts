@@ -1,4 +1,5 @@
 import { writeFile } from "node:fs/promises";
+import type { Page } from "@playwright/test";
 import { editor, expect, open, row, tab, test } from "./app";
 
 const PIXEL =
@@ -104,30 +105,40 @@ test("embeds show notes and images, and keep up with them", async ({ page, vault
   await expect(tab(page, "C")).toHaveAttribute("aria-selected", "true");
 });
 
-test("typing in a long note keeps up", async ({ page, vault }) => {
-  const part =
-    "# Heading\n\nSome *text* with $x$ and [[B]].\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n";
-  await open(page, vault, { "A.md": `Top\n\n${part.repeat(1500)}`, "B.md": "" });
-  await row(page, "A").click();
+/** The median time from pressing a key to the frame that shows it, in milliseconds. */
+async function typingTime(page: Page): Promise<number> {
   await editor(page).getByText("Top").click();
   await page.evaluate(() => {
     const times: number[] = [];
     Object.assign(window, { __times: times });
-    addEventListener(
-      "keydown",
-      () => {
-        const start = performance.now();
-        // The frame after next has what this one drew.
-        requestAnimationFrame(() => setTimeout(() => times.push(performance.now() - start)));
-      },
-      true,
-    );
+    const measure = () => {
+      const start = performance.now();
+      requestAnimationFrame(() => setTimeout(() => times.push(performance.now() - start)));
+    };
+    Reflect.get(window, "__stop")?.();
+    addEventListener("keydown", measure, true);
+    Object.assign(window, { __stop: () => removeEventListener("keydown", measure, true) });
   });
   for (let count = 0; count < 40; count++) await page.keyboard.press("x");
   const times = await page.evaluate(() => Reflect.get(window, "__times") as number[]);
-  const median = times.sort((a, b) => a - b)[Math.floor(times.length / 2)];
-  console.log(
-    `keystroke to frame: median ${median?.toFixed(1)} ms, most ${times.at(-1)?.toFixed(1)} ms`,
-  );
-  expect(median).toBeLessThan(40);
+  return times.sort((a, b) => a - b)[Math.floor(times.length / 2)] ?? Number.POSITIVE_INFINITY;
+}
+
+test("typing in a long note is as quick as in a short one", async ({ page, vault }) => {
+  const part =
+    "# Heading\n\nSome *text* with $x$ and [[B]].\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n";
+  await open(page, vault, {
+    "Long.md": `Top\n\n${part.repeat(1500)}`,
+    "Short.md": `Top\n\n${part}`,
+    "B.md": "",
+  });
+  await row(page, "Short").click();
+  await expect(tab(page, "Short")).toHaveAttribute("aria-selected", "true");
+  const short = await typingTime(page);
+  await row(page, "Long").click();
+  await expect(tab(page, "Long")).toHaveAttribute("aria-selected", "true");
+  const long = await typingTime(page);
+  console.log(`keystroke to frame: ${short.toFixed(1)} ms, in a long note ${long.toFixed(1)} ms`);
+  // Computers differ, so there is no one limit. This has room for a frame or two of chance.
+  expect(long).toBeLessThan(short * 1.5 + 20);
 });
