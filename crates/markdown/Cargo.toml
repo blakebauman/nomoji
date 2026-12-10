@@ -7,6 +7,10 @@ publish.workspace = true
 
 [dependencies]
 nomoji-vault.workspace = true
+pulldown-cmark = { version = "0.13.6", default-features = false }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+proptest = "1"

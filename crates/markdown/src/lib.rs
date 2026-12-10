@@ -1,5 +1,9 @@
 //! Parsing for NOMOJI's markdown dialect.
 
+mod note;
+
+pub use note::{Anchor, AnchorKind, Link, LinkKind, Note};
+
 /// Splits a note into its YAML frontmatter, if it has any, and its body.
 pub fn split_frontmatter(source: &str) -> (Option<&str>, &str) {
     let mut lines = source.split_inclusive('\n');
