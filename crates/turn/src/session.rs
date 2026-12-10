@@ -12,6 +12,7 @@ use ulid::Ulid;
 use crate::base::Base;
 use crate::governor::Governor;
 use crate::record::{FileVersion, RecordError, format_time};
+use crate::review::Reviews;
 use crate::{Actor, Change, InvalidTransition, Refusal, TurnRecord, TurnState};
 
 /// How long after the last edit a human turn ends.
@@ -39,6 +40,8 @@ pub enum SessionError {
     Unreadable(#[from] RecordError),
     #[error("could not read the unsaved changes in .nomoji/{DRAFTS}")]
     Drafts(#[source] serde_json::Error),
+    #[error("could not read what has been reviewed in .nomoji/reviews.json")]
+    Reviews(#[source] serde_json::Error),
     #[error(transparent)]
     Refused(#[from] Refusal),
     #[error(transparent)]
@@ -83,6 +86,9 @@ pub struct Session {
     pub(crate) trash: Trash,
     /// Every turn, without diffs, once something has asked for them.
     pub(crate) history: Option<BTreeMap<String, TurnRecord>>,
+    pub(crate) reviews: Option<Reviews>,
+    /// Goes up whenever the history or the reviews change.
+    pub(crate) history_version: u64,
     _lock: File,
     #[cfg(test)]
     pub(crate) writes_before_crash: Option<usize>,
@@ -177,6 +183,8 @@ impl Session {
             changed: BTreeSet::new(),
             trash,
             history: None,
+            reviews: None,
+            history_version: 0,
             governor: Governor::default(),
             _lock: lock,
             #[cfg(test)]

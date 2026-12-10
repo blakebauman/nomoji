@@ -189,8 +189,14 @@ impl Session {
         Ok(())
     }
 
-    fn grant(&mut self, request: TurnRequest) -> Result<String, SessionError> {
+    fn grant(&mut self, mut request: TurnRequest) -> Result<String, SessionError> {
         let now = (self.clock)();
+        if let Some(turn) = request.replies_to.clone()
+            && let Some(reply) = self.replies()?.get(&turn).cloned()
+        {
+            request.intent = reply;
+            self.reply_to_turn(&turn, "")?;
+        }
         let mut record = self.start_turn(request.actor.clone());
         record.state = TurnState::Requested.transition(TurnState::Granted)?;
         record.scope = request.write.iter().map(ToString::to_string).collect();

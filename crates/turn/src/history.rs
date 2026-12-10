@@ -110,13 +110,20 @@ impl Session {
         Ok(VaultPath::new(&name).ok().filter(|path| self.vault.find(path).is_some()))
     }
 
+    /// Changes whenever the history or the reviews do.
+    pub fn history_version(&self) -> u64 {
+        self.history_version
+    }
+
     pub(crate) fn remember(&mut self, record: &TurnRecord) {
+        self.history_version += 1;
         if let Some(turns) = &mut self.history {
             turns.insert(record.turn.clone(), without_diffs(record.clone()));
         }
     }
 
     pub(crate) fn forget(&mut self, turn: &str) {
+        self.history_version += 1;
         if let Some(turns) = &mut self.history {
             turns.remove(turn);
         }
