@@ -61,7 +61,7 @@ test("moves with the keyboard, the menu and by dragging", async ({ page, vault }
   await page.keyboard.press("ControlOrMeta+v");
   await expect(row(page, "a")).toHaveAttribute("aria-level", "2");
   // The open tab follows the note.
-  await expect(page.getByTitle("Folder/a.md")).toBeVisible();
+  await expect(tab(page, "a")).toHaveAttribute("title", "Folder/a.md");
 
   const cut = page.getByRole("menuitem", { name: "Cut" });
   await row(page, "b").click({ button: "right" });

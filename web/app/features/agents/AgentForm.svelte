@@ -193,7 +193,7 @@
   select {
     width: 100%;
     padding: 4px 8px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--edge);
     border-radius: var(--radius);
     background: var(--bg);
     color: var(--ink);

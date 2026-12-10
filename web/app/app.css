@@ -1,31 +1,38 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(oklch(1 0 0), oklch(0.18 0 0));
-  --panel: light-dark(oklch(0.97 0 0), oklch(0.15 0 0));
-  --hover: light-dark(oklch(0.93 0 0), oklch(0.23 0 0));
-  --line: light-dark(oklch(0.89 0 0), oklch(0.28 0 0));
-  --ink: light-dark(oklch(0.22 0 0), oklch(0.92 0 0));
-  --muted: light-dark(oklch(0.46 0 0), oklch(0.7 0 0));
-  --accent: light-dark(oklch(0.53 0.13 50), oklch(0.75 0.13 60));
-  --on-accent: light-dark(oklch(1 0 0), oklch(0.18 0 0));
-  --accent-hover: light-dark(oklch(0.47 0.13 50), oklch(0.8 0.12 60));
-  --selected: light-dark(oklch(0.94 0.035 60), oklch(0.29 0.045 55));
-  --danger: light-dark(oklch(0.5 0.18 25), oklch(0.75 0.14 25));
+}
+
+/* Themes are also shown small, in the settings. */
+:root,
+[data-theme] {
+  --bg: light-dark(oklch(1 0 0), oklch(0.145 0 0));
+  --popover: light-dark(oklch(1 0 0), oklch(0.205 0 0));
+  --panel: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
+  --strip: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
+  --hover: light-dark(oklch(0.955 0 0), oklch(0.269 0 0));
+  --line: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 10%));
+  --ink: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
+  --muted: light-dark(oklch(0.52 0 0), oklch(0.708 0 0));
+  --accent: light-dark(oklch(0.541 0.247 293), oklch(0.709 0.159 293.5));
+  --on-accent: light-dark(oklch(1 0 0), oklch(0.145 0 0));
+  --accent-hover: light-dark(oklch(0.491 0.241 292.6), oklch(0.811 0.101 293.6));
+  --selected: light-dark(oklch(0.943 0.028 294.6), oklch(0.29 0.07 292));
+  --danger: light-dark(oklch(0.54 0.22 27.3), oklch(0.704 0.191 22.2));
   --added: light-dark(oklch(0.95 0.05 150), oklch(0.28 0.05 150));
   --removed: light-dark(oklch(0.95 0.035 20), oklch(0.28 0.055 20));
-  --agent: light-dark(oklch(0.95 0.035 240), oklch(0.27 0.04 240));
-  --agent-mark: light-dark(oklch(0.52 0.16 250), oklch(0.75 0.12 240));
+  --agent: light-dark(oklch(0.94 0.045 205), oklch(0.31 0.045 215));
+  --agent-mark: light-dark(oklch(0.52 0.1 220), oklch(0.78 0.11 205));
   --code-keyword: light-dark(oklch(0.48 0.16 320), oklch(0.78 0.12 320));
   --code-string: light-dark(oklch(0.46 0.11 150), oklch(0.78 0.11 150));
   --code-number: light-dark(oklch(0.48 0.13 50), oklch(0.8 0.1 70));
   --code-name: light-dark(oklch(0.45 0.13 250), oklch(0.78 0.1 250));
+  --edge: light-dark(oklch(0.62 0 0), oklch(0.556 0 0));
+  --sans: "Open Sans Variable", system-ui, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Menlo, monospace;
-  --radius: 5px;
+  --radius: 8px;
   --layer-menu: 10;
   --layer-notice: 20;
-  font:
-    13px / 1.4 system-ui,
-    sans-serif;
+  font: 13px / 1.4 var(--sans);
   color: var(--ink);
   background: var(--bg);
 }
@@ -85,7 +92,7 @@ button {
 
 .button {
   padding: 4px 11px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: var(--radius);
   background: var(--bg);
 }
@@ -115,8 +122,12 @@ button {
 textarea {
   width: 100%;
   padding: 6px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: var(--radius);
   background: var(--bg);
   resize: vertical;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--accent) 32%, transparent);
 }

@@ -3,6 +3,8 @@
   import MoveNote from "../features/explorer/MoveNote.svelte";
   import Palette from "../features/palette/Palette.svelte";
   import QuickSwitcher from "../features/quick-switcher/QuickSwitcher.svelte";
+  import { THEMES } from "../features/settings/themes";
+  import TitleBar from "../features/title-bar/TitleBar.svelte";
   import StatusBar from "../plugin-host/StatusBar.svelte";
   import Sidebar from "../features/sidebar/Sidebar.svelte";
   import Details from "./Details.svelte";
@@ -27,6 +29,21 @@
   function toggle(pane: DetailsPane) {
     workspace.details = workspace.details === pane ? null : pane;
   }
+
+  const FORMATS = [
+    { id: "bold", name: "Bold", shortcut: "Mod+B" },
+    { id: "italic", name: "Italic", shortcut: "Mod+I" },
+    { id: "strike", name: "Strikethrough", shortcut: "Mod+Shift+X" },
+    { id: "code", name: "Code" },
+    { id: "math", name: "Math" },
+    { id: "link", name: "Link", shortcut: "Mod+K" },
+    { id: "clear", name: "Clear formatting" },
+  ] as const;
+  const MODES = [
+    { id: "focus", name: "Focus mode", shortcut: "Mod+Shift+J" },
+    { id: "typewriter", name: "Typewriter mode" },
+    { id: "source", name: "Source mode", shortcut: "Mod+E" },
+  ] as const;
 
   function cycleTabs(step: number) {
     workspace.cycleTabs(step);
@@ -66,9 +83,26 @@
       { id: "details.graph", name: "Show or hide the note's graph", run: () => toggle("graph") },
       { id: "graph", name: "Show the vault's graph", shortcut: "Mod+Shift+G", run: () => workspace.showGraph() },
       { id: "settings", name: "Settings", shortcut: "Mod+,", run: () => workspace.showSettings() },
-      { id: "theme.system", name: "Theme: as the computer is set", run: () => workspace.settings.change({ theme: "system" }) },
-      { id: "theme.light", name: "Theme: light", run: () => workspace.settings.change({ theme: "light" }) },
-      { id: "theme.dark", name: "Theme: dark", run: () => workspace.settings.change({ theme: "dark" }) },
+      ...FORMATS.map(({ id, name, ...rest }) => ({
+        id: `format.${id}`,
+        name: `Format: ${name}`,
+        ...rest,
+        when: () => open() && workspace.pane.view === null,
+        run: () => workspace.format(id),
+      })),
+      ...MODES.map(({ id, name, ...rest }) => ({
+        id: `mode.${id}`,
+        name: `${name}: turn on or off`,
+        ...rest,
+        run: () => {
+          workspace.modes[id] = !workspace.modes[id];
+        },
+      })),
+      ...THEMES.map(({ id, name }) => ({
+        id: `theme.${id}`,
+        name: `Theme: ${name}`,
+        run: () => workspace.settings.change({ theme: id }),
+      })),
       { id: "vault.open", name: "Open another folder", run: () => workspace.pickVault() },
       { id: "vault.close", name: "Close vault", run: () => workspace.closeVault() },
       ...workspace.recentVaults.map(({ name, path }) => ({
@@ -105,8 +139,9 @@
 
   $effect(() => {
     const { theme, textSize, lineWidth } = workspace.settings.values;
-    const { style } = document.documentElement;
-    style.colorScheme = theme === "system" ? "" : theme;
+    const { style, dataset } = document.documentElement;
+    dataset.theme = theme;
+    style.colorScheme = THEMES.find(({ id }) => id === theme)?.scheme ?? "";
     style.setProperty("--text-size", `${textSize}px`);
     style.setProperty("--line-width", `${lineWidth}px`);
   });
@@ -135,7 +170,8 @@
 <svelte:window onkeydown={shortcut} onblur={() => workspace.saveAll()} />
 
 {#if showing}
-  <div class="workspace" class:sidebar={workspace.sidebar} class:details={workspace.details !== null}>
+  <div class="workspace" class:sidebar={workspace.sidebar} style:--sidebar="{workspace.sidebarWidth}px" class:details={workspace.details !== null}>
+    <TitleBar {workspace} />
     <Sidebar {workspace} />
     <Panes {workspace} />
     {#if workspace.details}
@@ -147,6 +183,7 @@
   <Palette bind:this={palette} {workspace} />
   <MoveNote bind:this={mover} {workspace} />
 {:else if workspace.ready || workspace.opening}
+  <div class="drag" data-tauri-drag-region></div>
   <Welcome {workspace} />
 {/if}
 
@@ -169,22 +206,34 @@
 
 <style>
   .workspace {
+    --rail: 45px;
+    --side: 0px;
+    --about: 0px;
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-columns: calc(var(--rail) + var(--side)) minmax(0, 1fr) var(--about);
+    grid-template-rows: auto minmax(0, 1fr) auto;
     height: 100%;
   }
 
   .workspace.sidebar {
-    grid-template-columns: clamp(180px, 24vw, 260px) minmax(0, 1fr);
+    --side: min(var(--sidebar), 45vw);
   }
 
   .workspace.details {
-    grid-template-columns: minmax(0, 1fr) clamp(180px, 24vw, 280px);
+    --about: clamp(150px, 24vw, 280px);
   }
 
-  .workspace.sidebar.details {
-    grid-template-columns: clamp(180px, 24vw, 260px) minmax(0, 1fr) clamp(180px, 24vw, 280px);
+  @media (max-width: 700px) {
+    .workspace.sidebar {
+      --side: min(var(--sidebar), 34vw);
+    }
+  }
+
+  /* Where a Mac's title bar would be. */
+  .drag {
+    position: fixed;
+    inset: 0 0 auto;
+    height: 28px;
   }
 
   .announce {

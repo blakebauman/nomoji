@@ -101,8 +101,8 @@
     margin: 0;
     padding: 4px;
     border: 1px solid var(--line);
-    border-radius: 7px;
-    background: var(--bg);
+    border-radius: 10px;
+    background: var(--popover);
     color: var(--ink);
     box-shadow: 0 6px 20px oklch(0 0 0 / 0.16);
   }
@@ -112,7 +112,7 @@
     width: 100%;
     padding: 5px 10px;
     overflow: hidden;
-    border-radius: 4px;
+    border-radius: 6px;
     text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;

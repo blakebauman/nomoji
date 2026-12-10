@@ -6,6 +6,8 @@ import { EditorView, keymap } from "@codemirror/view";
 import { blocks, focusChanged, refreshEmbeds } from "./blocks";
 import { codeColors } from "./code";
 import { changeBetween, lineSeparator } from "./document";
+import { type Format, format, formatKeys } from "./format";
+import { formatBar } from "./format-bar";
 import { type Highlight, highlightLines, highlights } from "./highlights";
 import {
   type Context,
@@ -15,12 +17,26 @@ import {
   type Embed,
   type Host,
 } from "./host";
+import { insertHint } from "./insert";
 import { followLinks, type Link, type LinkSuggestion, suggestLinks } from "./links";
 import { livePreview } from "./live-preview";
+import { type Modes, modes } from "./modes";
 import { syntax } from "./syntax";
 import { theme } from "./theme";
 
-export type { DrawCode, DrawnKind, Embed, Extension, Highlight, Host, Link, LinkSuggestion };
+export { type Heading, outline } from "./outline";
+export type {
+  DrawCode,
+  DrawnKind,
+  Embed,
+  Extension,
+  Format,
+  Highlight,
+  Host,
+  Link,
+  LinkSuggestion,
+  Modes,
+};
 
 export interface EditorOptions {
   parent: HTMLElement;
@@ -49,6 +65,9 @@ export interface Editor {
   refresh(): void;
   /** Draws everything again. */
   redraw(): void;
+  /** Adds a format to what is selected, or takes it away. */
+  format(kind: Format): void;
+  show(modes: Modes): void;
   /** Adds to the editor, instead of anything added before. */
   extend(extensions: readonly Extension[]): void;
   destroy(): void;
@@ -59,7 +78,7 @@ const drawing = new Compartment();
 const drawers: Extension = [livePreview, blocks];
 
 /** How a note looks, whether or not it can be edited. */
-function rendering(inside: Context): Extension {
+function rendering(inside: Context, source = false): Extension {
   return [
     context.of(inside),
     followLinks((link) => inside.host.follow(link, inside.from)),
@@ -69,7 +88,7 @@ function rendering(inside: Context): Extension {
       codeLanguages: languages,
       addKeymap: false,
     }),
-    drawing.of(drawers),
+    drawing.of(source ? [] : drawers),
     codeColors,
     theme,
     EditorView.lineWrapping,
@@ -104,6 +123,8 @@ export function createEditor({
 }: EditorOptions): Editor {
   let replacing = false;
   const added = new Compartment();
+  const shown = new Compartment();
+  let current: Modes = { focus: false, typewriter: false, source: false };
   let extra: readonly Extension[] = [];
   const outermost: Context = {
     host,
@@ -119,8 +140,11 @@ export function createEditor({
         EditorState.lineSeparator.of(lineSeparator(content)),
         history(),
         suggestLinks(suggest),
+        formatKeys,
+        readOnly ? [] : [formatBar, insertHint],
+        shown.of(modes(current)),
         keymap.of([...markdownKeymap, ...historyKeymap, ...defaultKeymap]),
-        rendering(outermost),
+        rendering(outermost, current.source),
         highlights,
         added.of([...extra]),
         readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
@@ -162,9 +186,28 @@ export function createEditor({
     highlight: (lines) => view.dispatch({ effects: highlightLines.of(lines) }),
     refresh: () => view.dispatch({ effects: refreshEmbeds.of(null) }),
     redraw() {
+      if (current.source) return;
       view.dispatch({ effects: drawing.reconfigure([]) });
       view.dispatch({ effects: drawing.reconfigure(drawers) });
       view.dispatch({ effects: focusChanged.of(view.hasFocus) });
+    },
+    format(kind) {
+      format(view, kind);
+      view.focus();
+    },
+    show(next) {
+      const { source } = current;
+      const centered = current.typewriter;
+      current = { ...next };
+      view.dispatch({ effects: shown.reconfigure(modes(current)) });
+      if (source !== current.source) {
+        view.dispatch({ effects: drawing.reconfigure(current.source ? [] : drawers) });
+        if (!current.source) view.dispatch({ effects: focusChanged.of(view.hasFocus) });
+      }
+      if (current.typewriter && !centered) {
+        const { head } = view.state.selection.main;
+        view.dispatch({ effects: EditorView.scrollIntoView(head, { y: "center" }) });
+      }
     },
     extend(extensions) {
       extra = extensions;

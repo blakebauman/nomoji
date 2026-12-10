@@ -3,16 +3,19 @@
   import Bot from "@lucide/svelte/icons/bot";
   import Files from "@lucide/svelte/icons/files";
   import History from "@lucide/svelte/icons/rotate-ccw-clock";
+  import Heading from "@lucide/svelte/icons/heading";
   import Inbox from "@lucide/svelte/icons/inbox";
   import SearchIcon from "@lucide/svelte/icons/search";
+  import SettingsIcon from "@lucide/svelte/icons/settings";
   import TagsIcon from "@lucide/svelte/icons/tags";
   import PluginIcon from "../../plugin-host/PluginIcon.svelte";
   import { type Component, tick } from "svelte";
-  import type { Workspace } from "../../workspace/workspace.svelte";
+  import { SIDEBAR, type Workspace } from "../../workspace/workspace.svelte";
   import AgentList from "../agents/AgentList.svelte";
   import ReviewInbox from "../review-inbox/ReviewInbox.svelte";
   import Timeline from "../turn-timeline/Timeline.svelte";
   import Explorer from "../explorer/Explorer.svelte";
+  import Outline from "../outline/Outline.svelte";
   import Search from "../search/Search.svelte";
   import Shown from "../../plugin-host/Shown.svelte";
   import Tags from "../tags/Tags.svelte";
@@ -22,6 +25,7 @@
   const PANES = [
     { id: "files", name: "Files", icon: Files },
     { id: "search", name: "Search", icon: SearchIcon },
+    { id: "outline", name: "Outline", icon: Heading },
     { id: "tags", name: "Tags", icon: TagsIcon },
     { id: "history", name: "History", icon: History },
     { id: "review", name: "Review", icon: Inbox },
@@ -89,6 +93,7 @@
       { id: "sidebar", name: "Show or hide the sidebar", shortcut: "Mod+Shift+L", run: () => (workspace.sidebar = !workspace.sidebar) },
       { id: "sidebar.files", name: "Show files", run: () => goTo("files") },
       { id: "sidebar.search", name: "Search all notes", shortcut: "Mod+Shift+F", run: () => showSearch() },
+      { id: "sidebar.outline", name: "Show the note's outline", run: () => goTo("outline") },
       { id: "sidebar.tags", name: "Show tags", run: () => goTo("tags") },
       { id: "sidebar.history", name: "Show the vault's history", run: () => goTo("history") },
       { id: "sidebar.review", name: "Review agents' changes", shortcut: "Mod+Shift+E", run: () => goTo("review") },
@@ -119,8 +124,30 @@
     ]);
   });
 
+  /** Shows a pane, or hides the one that shows. */
+  function choose(id: string) {
+    if (workspace.sidebar && id === pane) workspace.sidebar = false;
+    else if (id === "search") showSearch();
+    else show(id);
+  }
+
+  let dragged: { from: number; width: number } | null = null;
+
+  function drag(event: PointerEvent) {
+    if (dragged) workspace.resizeSidebar(dragged.width + event.clientX - dragged.from);
+  }
+
+  function resizeKey(event: KeyboardEvent) {
+    const step = { ArrowRight: 10, ArrowLeft: -10 }[event.key];
+    if (event.key === "Home") workspace.resizeSidebar(SIDEBAR.min);
+    else if (event.key === "End") workspace.resizeSidebar(SIDEBAR.max);
+    else if (step) workspace.resizeSidebar(workspace.sidebarWidth + step);
+    else return;
+    event.preventDefault();
+  }
+
   async function keydown(event: KeyboardEvent) {
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (!step) return;
     event.preventDefault();
     const at = tabs.findIndex(({ id }) => id === pane);
@@ -130,46 +157,55 @@
   }
 </script>
 
-<div class="sidebar" hidden={!workspace.sidebar}>
+<div class="sidebar">
   <div class="ribbon">
-  <div class="panes" role="tablist" aria-label="Sidebar" tabindex="-1" bind:this={list} onkeydown={keydown}>
+  <div class="panes" role="tablist" aria-orientation="vertical" aria-label="Sidebar" tabindex="-1" bind:this={list} onkeydown={keydown}>
     {#each tabs as { id, name, icon } (id)}
       {@const count = counts[id] ?? 0}
       <button
         class="icon-button"
         role="tab"
         id="pane-tab-{id}"
-        aria-selected={id === pane}
+        aria-selected={workspace.sidebar && id === pane}
         aria-controls="pane-{id}"
         aria-label={count ? `${name}, ${count} waiting` : name}
         title={name}
         tabindex={id === pane ? 0 : -1}
-        onclick={() => (id === "search" ? showSearch() : (wanted = id))}
+        onclick={() => choose(id)}
       >
         {#if typeof icon === "string"}
           <PluginIcon path={icon} />
         {:else}
           {@const Icon = icon}
-          <Icon size={16} />
+          <Icon size={18} />
         {/if}
         {#if count}<span class="count" aria-hidden="true">{count > 99 ? "99+" : count}</span>{/if}
       </button>
     {/each}
   </div>
   <button class="icon-button" aria-label="Graph" title="Graph" onclick={() => workspace.showGraph()}>
-    <Waypoints size={16} />
+    <Waypoints size={18} />
   </button>
   {#each plugins.ribbon.all as { key, item } (key)}
     <button class="icon-button" aria-label={item.name} title={item.name} onclick={() => item.run()}>
       <PluginIcon path={item.icon} />
     </button>
   {/each}
+  <button class="icon-button last" aria-label="Settings" title="Settings" onclick={() => workspace.showSettings()}>
+    <SettingsIcon size={18} />
+  </button>
   </div>
+  <div class="panel" hidden={!workspace.sidebar}>
   <div class="pane" role="tabpanel" id="pane-files" aria-labelledby="pane-tab-files" hidden={pane !== "files"}>
     <Explorer bind:this={explorer} {workspace} />
   </div>
   <div class="pane" role="tabpanel" id="pane-search" aria-labelledby="pane-tab-search" hidden={pane !== "search"}>
     <Search bind:this={search} {workspace} />
+  </div>
+  <div class="pane list" role="tabpanel" id="pane-outline" aria-labelledby="pane-tab-outline" hidden={pane !== "outline"}>
+    {#if pane === "outline" && workspace.sidebar}
+      <Outline {workspace} />
+    {/if}
   </div>
   <div class="pane" role="tabpanel" id="pane-tags" aria-labelledby="pane-tab-tags" hidden={pane !== "tags"}>
     {#if pane === "tags"}
@@ -194,42 +230,84 @@
       {/if}
     </div>
   {/each}
+  </div>
+  {#if workspace.sidebar}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
+    <div
+      class="edge"
+      role="separator"
+      aria-label="Resize the sidebar"
+      aria-orientation="vertical"
+      aria-valuenow={workspace.sidebarWidth}
+      aria-valuemin={SIDEBAR.min}
+      aria-valuemax={SIDEBAR.max}
+      tabindex="0"
+      onkeydown={resizeKey}
+      onpointerdown={(event) => {
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        dragged = { from: event.clientX, width: workspace.sidebarWidth };
+      }}
+      onpointermove={drag}
+      onlostpointercapture={() => (dragged = null)}
+    ></div>
+  {/if}
 </div>
 
 <style>
   .sidebar {
+    position: relative;
     display: flex;
-    flex-direction: column;
     min-width: 0;
     min-height: 0;
-    border-right: 1px solid var(--line);
-    background: var(--panel);
-  }
-
-  .sidebar[hidden] {
-    display: none;
   }
 
   .ribbon {
     display: flex;
     flex: none;
-    flex-wrap: wrap;
+    flex-direction: column;
     align-items: center;
-    gap: 2px;
-    min-height: 38px;
-    padding: 0 6px;
-    border-bottom: 1px solid var(--line);
+    gap: 4px;
+    width: 45px;
+    padding: 6px 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+    border-right: 1px solid var(--line);
+    background: var(--strip);
   }
 
   .panes {
     display: flex;
-    flex-wrap: wrap;
-    gap: 2px;
+    flex: none;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .icon-button {
+    position: relative;
+    flex: none;
+    width: 32px;
+    height: 32px;
+  }
+
+  .last {
+    margin-top: auto;
   }
 
   .panes [aria-selected="true"] {
     background: var(--selected);
-    color: var(--ink);
+    color: var(--accent);
+  }
+
+  .panel {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-right: 1px solid var(--line);
+    background: var(--panel);
+    font-size: 14px;
   }
 
   .pane {
@@ -245,26 +323,40 @@
     overflow-y: auto;
   }
 
-  .icon-button {
-    position: relative;
-  }
-
   .count {
     position: absolute;
     top: 0;
     right: 0;
-    min-width: 13px;
+    min-width: 15px;
     padding: 0 3px;
-    border-radius: 7px;
+    border-radius: 8px;
     background: var(--accent);
     color: var(--on-accent);
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 600;
-    line-height: 13px;
+    line-height: 15px;
     text-align: center;
   }
 
+  .panel[hidden],
   .pane[hidden] {
     display: none;
+  }
+
+  .edge {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    right: -3px;
+    bottom: 0;
+    width: 6px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .edge:hover,
+  .edge:focus-visible {
+    outline: none;
+    background: linear-gradient(var(--accent)) center / 2px 100% no-repeat;
   }
 </style>

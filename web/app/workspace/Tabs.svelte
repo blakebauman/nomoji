@@ -43,14 +43,14 @@
           aria-selected={selected}
           aria-controls="note-{pane.id}-{tab.id}"
           tabindex={tab === pane.active ? 0 : -1}
-          title={tab.path}
+          title={tab.conflict !== null || tab.error !== null ? `${tab.path} (not saved)` : tab.path}
           onclick={() => {
             workspace.pane = pane;
             workspace.activePath = tab.path;
             workspace.focusEditor();
           }}
           onauxclick={(event) => middleClick(event, tab.path)}
-          onkeydown={(event) => keydown(event, tab.path)}>{title(tab.path)}</button
+          onkeydown={(event) => keydown(event, tab.path)}>{#if tab.conflict !== null || tab.error !== null}<span class="unsaved" aria-hidden="true"></span>{/if}{title(tab.path)}</button
         >
         <button
           class="icon-button"
@@ -90,6 +90,7 @@
   }
 
   .selected {
+    box-shadow: inset 0 2px 0 var(--accent);
     background: var(--bg);
     color: var(--ink);
   }
@@ -103,6 +104,15 @@
     text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .unsaved {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--danger);
   }
 
   .icon-button {

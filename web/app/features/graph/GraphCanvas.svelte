@@ -263,10 +263,13 @@
     const dark = matchMedia("(prefers-color-scheme: dark)");
     const recolor = () => colors++;
     dark.addEventListener("change", recolor);
+    const theme = new MutationObserver(recolor);
+    theme.observe(document.documentElement, { attributeFilter: ["data-theme"] });
     return () => {
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", restored);
       dark.removeEventListener("change", recolor);
+      theme.disconnect();
       resized.disconnect();
       layout.terminate();
       worker = null;

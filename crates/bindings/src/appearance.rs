@@ -24,6 +24,12 @@ pub enum Theme {
     System,
     Light,
     Dark,
+    CadmiumLight,
+    Graphite,
+    Ulysses,
+    CadmiumDark,
+    MaterialDark,
+    OneDark,
 }
 
 fn text_size() -> u32 {

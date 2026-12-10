@@ -1,0 +1,105 @@
+/* After MarkText (MIT), with colors that contrast enough. */
+[data-theme="cadmiumLight"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --popover: #ffffff;
+  --panel: #f4f4f4;
+  --strip: #ededed;
+  --hover: #eaeaea;
+  --line: #dedede;
+  --ink: #303133;
+  --muted: #5a5c60;
+  --accent: #13754a;
+  --on-accent: #ffffff;
+  --accent-hover: #0f5f3c;
+  --selected: #dcf2e7;
+  --edge: #8a8a8a;
+}
+
+[data-theme="graphite"] {
+  color-scheme: light;
+  --bg: #f7f7f7;
+  --popover: #f7f7f7;
+  --panel: #ececec;
+  --strip: #e4e4e4;
+  --hover: #e2e2e2;
+  --line: #d4d4d4;
+  --ink: #2b303a;
+  --muted: #545963;
+  --accent: #3f5f87;
+  --on-accent: #ffffff;
+  --accent-hover: #344f71;
+  --selected: #d8e0ea;
+  --edge: #808080;
+}
+
+[data-theme="ulysses"] {
+  color-scheme: light;
+  --bg: #f3f3f3;
+  --popover: #f3f3f3;
+  --panel: #eaeaea;
+  --strip: #e2e2e2;
+  --hover: #e0e0e0;
+  --line: #d2d2d2;
+  --ink: #2c2c2c;
+  --muted: #555555;
+  --accent: #08647f;
+  --on-accent: #ffffff;
+  --accent-hover: #06516a;
+  --selected: #d2e6ec;
+  --edge: #7e7e7e;
+}
+
+[data-theme="cadmiumDark"] {
+  color-scheme: dark;
+  --bg: #282828;
+  --popover: #282828;
+  --panel: #232323;
+  --strip: #1e1e1e;
+  --hover: #343434;
+  --line: #3f3f3f;
+  --ink: #dadada;
+  --muted: #a8a8a8;
+  --accent: #5aaeff;
+  --on-accent: #16202b;
+  --accent-hover: #8ac6ff;
+  --selected: #2b3d52;
+  --danger: oklch(0.78 0.13 25);
+  --edge: #808080;
+}
+
+[data-theme="materialDark"] {
+  color-scheme: dark;
+  --bg: #34393f;
+  --popover: #34393f;
+  --panel: #272d34;
+  --strip: #20262c;
+  --hover: #3f464e;
+  --line: #4a515a;
+  --ink: #dfe3e8;
+  --muted: #b0b7c0;
+  --accent: #f9a065;
+  --on-accent: #21262b;
+  --accent-hover: #ffb98a;
+  --selected: #4a3d35;
+  --danger: oklch(0.78 0.13 25);
+  --edge: #8b939d;
+}
+
+[data-theme="oneDark"] {
+  color-scheme: dark;
+  --bg: #282c34;
+  --popover: #282c34;
+  --panel: #21252b;
+  --strip: #1b1f24;
+  --hover: #323842;
+  --line: #3e4451;
+  --ink: #d0d6e0;
+  --muted: #a5adba;
+  --accent: #82a8f0;
+  --on-accent: #1b1f24;
+  --accent-hover: #a6c2f8;
+  --selected: #2d384e;
+  --danger: oklch(0.78 0.13 25);
+  --edge: #7d8696;
+}

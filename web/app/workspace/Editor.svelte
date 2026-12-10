@@ -59,8 +59,12 @@
       if (line === undefined) editor.focus();
       else editor.reveal(line);
     });
+    const stopFormat = workspace.onFormat((format) => {
+      if (active && workspace.pane === pane) editor.format(format);
+    });
     return () => {
       stop();
+      stopFormat();
       unsubscribe();
       editor.destroy();
     };
@@ -73,6 +77,10 @@
     void workspace.entries;
     void workspace.plugins.drawers.all;
     view?.refresh();
+  });
+
+  $effect(() => {
+    view?.show({ ...workspace.modes });
   });
 
   let processors = untrack(() => workspace.plugins.processors.all);

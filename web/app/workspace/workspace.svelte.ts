@@ -1,4 +1,4 @@
-import type { Link, LinkSuggestion } from "@nomoji/editor";
+import type { Format, Link, LinkSuggestion, Modes } from "@nomoji/editor";
 import {
   type AgentSettings,
   commands,
@@ -67,6 +67,15 @@ const LAYOUT_PAUSE = 500;
 /** Sizes are saved as whole numbers, out of this. */
 const WHOLE = 10_000;
 
+/** The least and the most the sidebar's list can take, in pixels. */
+export const SIDEBAR = { min: 160, max: 480 };
+const SIDEBAR_WIDTH = "sidebarWidth";
+
+function keptWidth(): number {
+  const kept = Number(localStorage.getItem(SIDEBAR_WIDTH)) || 235;
+  return Math.min(SIDEBAR.max, Math.max(SIDEBAR.min, kept));
+}
+
 /** The open vault and everything the window shows of it. */
 export class Workspace {
   ready = $state(false);
@@ -87,6 +96,10 @@ export class Workspace {
   /** A tab that is being dragged. */
   dragged = $state.raw<{ buffer: Buffer; pane: Pane } | null>(null);
   sidebar = $state(true);
+  /** How notes are being written. Until the app closes. */
+  modes = $state<Modes>({ focus: false, typewriter: false, source: false });
+  /** In pixels. */
+  sidebarWidth = $state(keptWidth());
   /** Goes up whenever the history or what has been reviewed may have changed. */
   historyVersion = $state(0);
   /** Agents' turns to review, newest first. */
@@ -124,6 +137,7 @@ export class Workspace {
   #asked = 0;
   #notesChanged = new Set<() => void>();
   #focusEditor = new Set<(line?: number) => void>();
+  #format = new Set<(format: Format) => void>();
 
   /** Connects to the core. Returns a function that disconnects. */
   start(): () => void {
@@ -386,10 +400,28 @@ export class Workspace {
     return () => this.#focusEditor.delete(listener);
   }
 
+  /** Calls `listener` to format what is selected in the note in use. Returns a way to stop. */
+  onFormat(listener: (format: Format) => void): () => void {
+    this.#format.add(listener);
+    return () => this.#format.delete(listener);
+  }
+
+  format(format: Format) {
+    // A shortcut pressed while writing something other than a note.
+    if (document.activeElement?.matches("input, textarea")) return;
+    for (const listener of this.#format) listener(format);
+  }
+
   /** Calls `listener` when notes may have changed. Returns a way to stop. */
   onNotesChanged(listener: () => void): () => void {
     this.#notesChanged.add(listener);
     return () => this.#notesChanged.delete(listener);
+  }
+
+  /** Remembered on this computer, for every vault. */
+  resizeSidebar(width: number) {
+    this.sidebarWidth = Math.round(Math.min(SIDEBAR.max, Math.max(SIDEBAR.min, width)));
+    localStorage.setItem(SIDEBAR_WIDTH, String(this.sidebarWidth));
   }
 
   async focusEditor(line?: number) {

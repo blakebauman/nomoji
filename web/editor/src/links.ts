@@ -8,6 +8,7 @@ import { syntaxTree } from "@codemirror/language";
 import { type EditorState, type Extension, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
+import { suggestInserts } from "./insert";
 
 /** A link to something in the vault. */
 export interface Link {
@@ -108,7 +109,7 @@ export function followLinks(follow: (link: Link) => void): Extension {
   ];
 }
 
-/** Suggests notes after `[[`. */
+/** Suggests notes after `[[`, and what to insert after `/`. */
 export function suggestLinks(suggest: (query: string) => LinkSuggestion[]): Extension {
   const source = (context: CompletionContext): CompletionResult | null => {
     const typed = context.matchBefore(/\[\[[^[\]|#\n]*$/);
@@ -132,5 +133,5 @@ export function suggestLinks(suggest: (query: string) => LinkSuggestion[]): Exte
       })),
     };
   };
-  return autocompletion({ override: [source], icons: false, interactionDelay: 0 });
+  return autocompletion({ override: [source, suggestInserts], icons: false, interactionDelay: 0 });
 }
