@@ -8,6 +8,6 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.13.0"
+    "@tauri-apps/api": "catalog:"
   }
 }

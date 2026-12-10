@@ -19,8 +19,8 @@
     "test:e2e": "pnpm --filter @nomoji/ui test:e2e"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
-    "@tauri-apps/cli": "^2.13.0",
-    "typescript": "^6.0.0"
+    "@biomejs/biome": "catalog:",
+    "@tauri-apps/cli": "catalog:",
+    "typescript": "catalog:"
   }
 }

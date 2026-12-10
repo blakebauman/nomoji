@@ -14,17 +14,17 @@
     "@nomoji/editor": "workspace:*",
     "@nomoji/ipc": "workspace:*",
     "@nomoji/plugin-api": "workspace:*",
-    "@tauri-apps/api": "^2.13.0",
-    "katex": "^0.19.1"
+    "@tauri-apps/api": "catalog:",
+    "katex": "catalog:"
   },
   "devDependencies": {
-    "@lucide/svelte": "^1.89.0",
-    "@playwright/test": "^1.65.2",
-    "@sveltejs/vite-plugin-svelte": "^7.3.3",
-    "@types/node": "^24.0.0",
-    "svelte": "^5.60.2",
-    "svelte-check": "^4.7.9",
-    "vite": "^8.4.2",
-    "vitest": "^5.1.2"
+    "@lucide/svelte": "catalog:",
+    "@playwright/test": "catalog:",
+    "@sveltejs/vite-plugin-svelte": "catalog:",
+    "@types/node": "catalog:",
+    "svelte": "catalog:",
+    "svelte-check": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
   }
 }

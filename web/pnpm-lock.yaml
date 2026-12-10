@@ -4,18 +4,90 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    '@biomejs/biome':
+      specifier: 2.6.10
+      version: 2.6.10
+    '@codemirror/autocomplete':
+      specifier: ^6.20.4
+      version: 6.20.4
+    '@codemirror/commands':
+      specifier: ^6.11.2
+      version: 6.11.2
+    '@codemirror/lang-markdown':
+      specifier: ^6.5.3
+      version: 6.5.3
+    '@codemirror/language':
+      specifier: ^6.13.1
+      version: 6.13.1
+    '@codemirror/language-data':
+      specifier: ^6.5.2
+      version: 6.5.2
+    '@codemirror/state':
+      specifier: ^6.7.6
+      version: 6.7.6
+    '@codemirror/view':
+      specifier: ^6.44.2
+      version: 6.44.2
+    '@lezer/common':
+      specifier: ^1.5.7
+      version: 1.5.7
+    '@lezer/highlight':
+      specifier: ^1.2.5
+      version: 1.2.5
+    '@lezer/markdown':
+      specifier: ^1.8.3
+      version: 1.8.3
+    '@lucide/svelte':
+      specifier: ^1.89.0
+      version: 1.89.0
+    '@playwright/test':
+      specifier: ^1.65.2
+      version: 1.65.2
+    '@sveltejs/vite-plugin-svelte':
+      specifier: ^7.3.3
+      version: 7.3.3
+    '@tauri-apps/api':
+      specifier: ^2.13.0
+      version: 2.13.0
+    '@tauri-apps/cli':
+      specifier: ^2.13.0
+      version: 2.13.0
+    '@types/node':
+      specifier: ^24.0.0
+      version: 24.19.4
+    katex:
+      specifier: ^0.19.1
+      version: 0.19.1
+    svelte:
+      specifier: ^5.60.2
+      version: 5.60.2
+    svelte-check:
+      specifier: ^4.7.9
+      version: 4.7.9
+    typescript:
+      specifier: ^6.0.0
+      version: 6.0.3
+    vite:
+      specifier: ^8.4.2
+      version: 8.4.2
+    vitest:
+      specifier: ^5.1.2
+      version: 5.1.2
+
 importers:
 
   .:
     devDependencies:
       '@biomejs/biome':
-        specifier: 2.6.10
+        specifier: 'catalog:'
         version: 2.6.10
       '@tauri-apps/cli':
-        specifier: ^2.13.0
+        specifier: 'catalog:'
         version: 2.13.0
       typescript:
-        specifier: ^6.0.0
+        specifier: 'catalog:'
         version: 6.0.3
 
   app:
@@ -30,78 +102,78 @@ importers:
         specifier: workspace:*
         version: link:../plugin-api
       '@tauri-apps/api':
-        specifier: ^2.13.0
+        specifier: 'catalog:'
         version: 2.13.0
       katex:
-        specifier: ^0.19.1
+        specifier: 'catalog:'
         version: 0.19.1
     devDependencies:
       '@lucide/svelte':
-        specifier: ^1.89.0
+        specifier: 'catalog:'
         version: 1.89.0(svelte@5.60.2)
       '@playwright/test':
-        specifier: ^1.65.2
+        specifier: 'catalog:'
         version: 1.65.2
       '@sveltejs/vite-plugin-svelte':
-        specifier: ^7.3.3
+        specifier: 'catalog:'
         version: 7.3.3(svelte@5.60.2)(vite@8.4.2(@types/node@24.19.4))
       '@types/node':
-        specifier: ^24.0.0
+        specifier: 'catalog:'
         version: 24.19.4
       svelte:
-        specifier: ^5.60.2
+        specifier: 'catalog:'
         version: 5.60.2
       svelte-check:
-        specifier: ^4.7.9
+        specifier: 'catalog:'
         version: 4.7.9(picomatch@4.0.7)(svelte@5.60.2)(typescript@6.0.3)
       vite:
-        specifier: ^8.4.2
+        specifier: 'catalog:'
         version: 8.4.2(@types/node@24.19.4)
       vitest:
-        specifier: ^5.1.2
+        specifier: 'catalog:'
         version: 5.1.2(@types/node@24.19.4)(vite@8.4.2(@types/node@24.19.4))
 
   editor:
     dependencies:
       '@codemirror/autocomplete':
-        specifier: ^6.20.4
+        specifier: 'catalog:'
         version: 6.20.4
       '@codemirror/commands':
-        specifier: ^6.11.2
+        specifier: 'catalog:'
         version: 6.11.2
       '@codemirror/lang-markdown':
-        specifier: ^6.5.3
+        specifier: 'catalog:'
         version: 6.5.3
       '@codemirror/language':
-        specifier: ^6.13.1
+        specifier: 'catalog:'
         version: 6.13.1
       '@codemirror/language-data':
-        specifier: ^6.5.2
+        specifier: 'catalog:'
         version: 6.5.2
       '@codemirror/state':
-        specifier: ^6.7.6
+        specifier: 'catalog:'
         version: 6.7.6
       '@codemirror/view':
-        specifier: ^6.44.2
+        specifier: 'catalog:'
         version: 6.44.2
       '@lezer/common':
-        specifier: ^1.5.7
+        specifier: 'catalog:'
         version: 1.5.7
       '@lezer/highlight':
-        specifier: ^1.2.5
+        specifier: 'catalog:'
         version: 1.2.5
       '@lezer/markdown':
-        specifier: ^1.8.3
+        specifier: 'catalog:'
         version: 1.8.3
     devDependencies:
       vitest:
-        specifier: ^5.1.2
+        specifier: 'catalog:'
         version: 5.1.2(@types/node@24.19.4)(vite@8.4.2(@types/node@24.19.4))
 
   ipc:
     dependencies:
       '@tauri-apps/api':
-        specifier: ^2.13.0
+        specifier: 'catalog:'
         version: 2.13.0
 
   plugin-api: {}
