@@ -77,7 +77,7 @@ for (const file of tracked) {
 
 // Only `turn` may call the vault write functions: docs/decisions/0002-vault-write-boundary.md.
 for (const file of tracked.filter((path) => path.endsWith(".rs"))) {
-  if (file.startsWith("crates/turn/") || !existsSync(file)) continue;
+  if (/^crates\/(turn|vault)\//.test(file) || !existsSync(file)) continue;
   if (readFileSync(file, "utf8").includes("disallowed_methods")) {
     errors.push(`${file} must not override clippy::disallowed_methods`);
   }

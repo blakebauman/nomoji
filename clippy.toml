@@ -1,4 +1,9 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 # Each `vault` write function is listed here: see docs/decisions/0002-vault-write-boundary.md.
-disallowed-methods = []
+disallowed-methods = [
+  { path = "nomoji_vault::Vault::create", reason = "only `turn` writes", allow-invalid = true },
+  { path = "nomoji_vault::Vault::replace", reason = "only `turn` writes", allow-invalid = true },
+  { path = "nomoji_vault::Vault::rename", reason = "only `turn` writes", allow-invalid = true },
+  { path = "nomoji_vault::Vault::create_folder", reason = "only `turn` writes", allow-invalid = true },
+]
