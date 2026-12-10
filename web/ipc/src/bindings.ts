@@ -68,10 +68,37 @@ export const commands = {
 	revertTurn: (id: string, files: RevertChoice_Deserialize[], options?: InvokeOptions) => typedError<string[], IpcError>(__TAURI_INVOKE("revert_turn", { id, files }, options)),
 	/**  The lines of a note that agents wrote and the user has not reviewed. */
 	highlights: (path: string, options?: InvokeOptions) => typedError<HighlightInfo[], IpcError>(__TAURI_INVOKE("highlights", { path }, options)),
+	/**  The agents that can use the open vault. */
+	agents: (options?: InvokeOptions) => typedError<AgentInfo_Serialize[], IpcError>(__TAURI_INVOKE("agents", undefined, options)),
+	saveAgent: (agent: AgentSettings_Deserialize, isNew: boolean, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("save_agent", { agent, isNew }, options)),
+	/**  Removes an agent, after stopping it. What it has done stays. */
+	removeAgent: (id: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("remove_agent", { id }, options)),
+	/**  Lets another program connect as an agent. Says how. */
+	connectAgent: (id: string, options?: InvokeOptions) => typedError<ConnectionInfo, IpcError>(__TAURI_INVOKE("connect_agent", { id }, options)),
+	/**  Keeps other programs from connecting as an agent. */
+	disconnectAgent: (id: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("disconnect_agent", { id }, options)),
+	/**
+	 *  Saves the key for an agent's model, for every agent that uses the same address. Returns whether
+	 *  it outlives the app.
+	 */
+	saveKey: (id: string, key: string, options?: InvokeOptions) => typedError<boolean, IpcError>(__TAURI_INVOKE("save_key", { id, key }, options)),
+	removeKey: (id: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("remove_key", { id }, options)),
+	/**  Has an agent do something. Returns the run's id at once. */
+	runAgent: (id: string, intent: string, options?: InvokeOptions) => typedError<number, IpcError>(__TAURI_INVOKE("run_agent", { id, intent }, options)),
+	/**  Stops whatever an agent is doing, and abandons its turn. */
+	stopAgent: (id: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("stop_agent", { id }, options)),
+	/**  What the agents that NOMOJI runs have done since the vault was opened, oldest first. */
+	agentRuns: (options?: InvokeOptions) => typedError<RunInfo_Serialize[], IpcError>(__TAURI_INVOKE("agent_runs", undefined, options)),
+	/**  What the user has yet to decide, oldest first. */
+	approvals: (options?: InvokeOptions) => typedError<ApprovalInfo_Serialize[], IpcError>(__TAURI_INVOKE("approvals", undefined, options)),
+	/**  Approves what an agent asked for, and if `all`, anything else like it for the rest of its turn. */
+	approve: (ticket: number, all: boolean, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("approve", { ticket, all }, options)),
+	deny: (ticket: number, reason: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("deny", { ticket, reason }, options)),
 };
 
 /** Events */
 export const events = {
+	agentsChanged: makeEvent<AgentsChanged, AgentsChanged>("agents-changed"),
 	historyChanged: makeEvent<HistoryChanged, HistoryChanged>("history-changed"),
 	indexChanged: makeEvent<IndexChanged, IndexChanged>("index-changed"),
 	openProgress: makeEvent<OpenProgress_Serialize, OpenProgress_Deserialize>("open-progress"),
@@ -88,9 +115,97 @@ export type ActorInfo = {
 
 export type ActorKind = "human" | "agent" | "external";
 
+/**  An agent, and what this computer keeps for it. */
+export type AgentInfo = AgentInfo_Serialize | AgentInfo_Deserialize;
+
+/**  An agent, and what this computer keeps for it. */
+export type AgentInfo_Deserialize = {
+	settings: AgentSettings_Deserialize,
+	/**  The host that NOMOJI sends notes to for it, if it has a model. */
+	host?: string | null,
+	/**  Whether there is a key for that. */
+	hasKey: boolean,
+	/**  Whether another program can connect as it. */
+	connected: boolean,
+};
+
+/**  An agent, and what this computer keeps for it. */
+export type AgentInfo_Serialize = {
+	settings: AgentSettings_Serialize,
+	/**  The host that NOMOJI sends notes to for it, if it has a model. */
+	host: string | null,
+	/**  Whether there is a key for that. */
+	hasKey: boolean,
+	/**  Whether another program can connect as it. */
+	connected: boolean,
+};
+
+/**  An agent, as it is kept in the vault. */
+export type AgentSettings = AgentSettings_Serialize | AgentSettings_Deserialize;
+
+/**  An agent, as it is kept in the vault. */
+export type AgentSettings_Deserialize = {
+	id: string,
+	name: string,
+	/**  Globs. */
+	read: string[],
+	write: string[],
+	approve: ApproveSettings,
+	limits: LimitSettings,
+	/**  What NOMOJI runs it on. `null` if it is another program that connects over MCP. */
+	model?: ModelSettings | null,
+};
+
+/**  An agent, as it is kept in the vault. */
+export type AgentSettings_Serialize = {
+	id: string,
+	name: string,
+	/**  Globs. */
+	read: string[],
+	write: string[],
+	approve: ApproveSettings,
+	limits: LimitSettings,
+	/**  What NOMOJI runs it on. `null` if it is another program that connects over MCP. */
+	model: ModelSettings | null,
+};
+
+/**  Agents, or what they are doing, may have changed. */
+export type AgentsChanged = Record<string, never>;
+
 export type AppInfo = {
 	name: string,
 	version: string,
+};
+
+/**  Something that the user has yet to decide. */
+export type ApprovalInfo = ApprovalInfo_Serialize | ApprovalInfo_Deserialize;
+
+/**  Something that the user has yet to decide. */
+export type ApprovalInfo_Deserialize = {
+	ticket: number,
+	actor: ActorInfo,
+	wants: ApprovalWants_Deserialize,
+};
+
+/**  Something that the user has yet to decide. */
+export type ApprovalInfo_Serialize = {
+	ticket: number,
+	actor: ActorInfo,
+	wants: ApprovalWants_Serialize,
+};
+
+export type ApprovalWants = ApprovalWants_Serialize | ApprovalWants_Deserialize;
+
+export type ApprovalWants_Deserialize = { kind: "turn"; scope: string[]; intent: string } | { kind: "change"; turn: string; change: FileChange_Deserialize };
+
+export type ApprovalWants_Serialize = { kind: "turn"; scope: string[]; intent: string } | { kind: "change"; turn: string; change: FileChange_Serialize };
+
+/**  What needs the user's approval. */
+export type ApproveSettings = {
+	turns: boolean,
+	deletes: boolean,
+	moves: boolean,
+	overwrites: boolean,
 };
 
 export type Backlinks = {
@@ -112,6 +227,15 @@ export type ConflictKind =
 "deleted" | 
 /**  There is now another file there. */
 "replaced";
+
+/**  What another program needs to connect as an agent. It is as good as a password. */
+export type ConnectionInfo = {
+	url: string,
+	token: string,
+	/**  What to run instead, for programs that use standard input and output. */
+	command: string,
+	args: string[],
+};
 
 /**  Text that could not be saved to its note. */
 export type Draft = {
@@ -180,6 +304,14 @@ export type IpcErrorKind =
 /**  The folder has so many files that the user should confirm opening it. */
 "largeFolder" | "cancelled" | "other";
 
+/**  The most that one turn may do. */
+export type LimitSettings = {
+	files: number,
+	bytes: number,
+	minutes: number,
+	tokens: number,
+};
+
 export type LinkDestination = LinkDestination_Serialize | LinkDestination_Deserialize;
 
 export type LinkDestination_Deserialize = {
@@ -208,6 +340,12 @@ export type Mentions = {
 };
 
 export type MergeChunk = { kind: "merged"; text: string } | { kind: "conflict"; now: string; after: string; before: string };
+
+export type ModelSettings = {
+	provider: ProviderSettings,
+	name: string,
+	instructions: string,
+};
 
 export type NoteContent = {
 	content: string,
@@ -238,6 +376,8 @@ export type Part = {
 	/**  Whether this part is what matched. */
 	matched: boolean,
 };
+
+export type ProviderSettings = { kind: "anthropic" } | { kind: "openai" } | { kind: "compatible"; url: string };
 
 export type RevertAction = { kind: "nothing" } | { kind: "trash" } | { kind: "restore"; to: string } | 
 /**  The user must choose. */
@@ -304,6 +444,62 @@ export type RevertResolution =
 { kind: "keep" } | 
 /**  Make it as it was before the turn. */
 { kind: "earlier" } | { kind: "text"; text: string };
+
+export type RunInfo = RunInfo_Serialize | RunInfo_Deserialize;
+
+export type RunInfo_Deserialize = {
+	id: number,
+	/**  The agent's id. */
+	agent: string,
+	intent: string,
+	status: RunStatus,
+	/**  Why it failed. */
+	error?: string | null,
+	/**  The turn it has or had. */
+	turn?: string | null,
+	tokens: number,
+	/**  Oldest first. */
+	steps: RunStep_Deserialize[],
+};
+
+export type RunInfo_Serialize = {
+	id: number,
+	/**  The agent's id. */
+	agent: string,
+	intent: string,
+	status: RunStatus,
+	/**  Why it failed. */
+	error: string | null,
+	/**  The turn it has or had. */
+	turn: string | null,
+	tokens: number,
+	/**  Oldest first. */
+	steps: RunStep_Serialize[],
+};
+
+export type RunStatus = "running" | "done" | "stopped" | "failed";
+
+export type RunStep = RunStep_Serialize | RunStep_Deserialize;
+
+export type RunStep_Deserialize = { kind: "said"; text: string } | { kind: "tool"; name: string; 
+/**  The note or whatever else it is for. */
+about?: string | null; 
+/**  Why it failed. */
+error?: string | null } | 
+/**  It sent something over the network. */
+{ kind: "network"; 
+/**  As RFC 3339. */
+at: string; host: string };
+
+export type RunStep_Serialize = { kind: "said"; text: string } | { kind: "tool"; name: string; 
+/**  The note or whatever else it is for. */
+about: string | null; 
+/**  Why it failed. */
+error: string | null } | 
+/**  It sent something over the network. */
+{ kind: "network"; 
+/**  As RFC 3339. */
+at: string; host: string };
 
 export type SearchResults = {
 	/**  How many notes match. `notes` may hold fewer. */

@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+nomoji-agents.workspace = true
 nomoji-index.workspace = true
 nomoji-turn.workspace = true
 nomoji-vault.workspace = true

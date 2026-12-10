@@ -1,16 +1,21 @@
 //! The Tauri shell. Commands here stay thin and call into `crates/`.
 
+mod agents;
 mod commands;
 mod indexer;
+mod keys;
 #[cfg(target_os = "macos")]
 mod menu;
 mod recent;
+mod settings;
 mod workspace;
 
+use std::io;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use agents::Agents;
 use nomoji_turn::Trash;
 use recent::Recent;
 use serde::{Deserialize, Serialize};
@@ -48,8 +53,15 @@ pub struct IndexChanged {}
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct HistoryChanged {}
 
+/// Agents, or what they are doing, may have changed.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct AgentsChanged {}
+
 /// New vaults with more files and folders than this need the user's confirmation.
 const LARGE_FOLDER: usize = 10_000;
+
+/// As in `tauri.conf.json`.
+const IDENTIFIER: &str = "dev.nomoji.desktop";
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -89,13 +101,27 @@ pub fn ipc<R: Runtime>() -> Builder<R> {
             commands::plan_revert,
             commands::revert_turn,
             commands::highlights,
+            commands::agents,
+            commands::save_agent,
+            commands::remove_agent,
+            commands::connect_agent,
+            commands::disconnect_agent,
+            commands::save_key,
+            commands::remove_key,
+            commands::run_agent,
+            commands::stop_agent,
+            commands::agent_runs,
+            commands::approvals,
+            commands::approve,
+            commands::deny,
         ])
         .events(collect_events![
             VaultChanged,
             SyncFailed,
             OpenProgress,
             IndexChanged,
-            HistoryChanged
+            HistoryChanged,
+            AgentsChanged
         ])
 }
 
@@ -108,6 +134,8 @@ pub struct System<R: Runtime> {
     pub large_folder: usize,
     /// Where to keep settings.
     pub config_folder: fn(&AppHandle<R>) -> Option<PathBuf>,
+    /// Whether to keep keys in the keychain.
+    pub keychain: bool,
 }
 
 /// Builds the app on any Tauri runtime, so that tests can use one without a window.
@@ -142,8 +170,19 @@ pub fn build<R: Runtime>(
         move || (system.pick_folder)(&picker),
         events,
     ));
-    app.manage(Recent::new((system.config_folder)(app.handle())));
+    let folder = (system.config_folder)(app.handle());
+    app.manage(Recent::new(folder.clone()));
+    let handle = app.handle().clone();
+    let on_change = move || drop(AgentsChanged {}.emit(&handle));
+    app.manage(Agents::new(folder, system.keychain, on_change));
     Ok(app)
+}
+
+/// Lets a program use the vault that is open in the app, over standard input and output.
+pub fn mcp(args: &[String]) -> Result<(), String> {
+    // The same as `app_config_dir`.
+    let config = dirs::config_dir().ok_or("There is nowhere to keep settings")?;
+    agents::relay(args, &config.join(IDENTIFIER), io::stdin().lock(), io::stdout().lock())
 }
 
 pub fn run() -> tauri::Result<()> {
@@ -155,6 +194,7 @@ pub fn run() -> tauri::Result<()> {
         pick_folder: |app| app.dialog().file().blocking_pick_folder()?.into_path().ok(),
         large_folder: LARGE_FOLDER,
         config_folder: |app| app.path().app_config_dir().ok(),
+        keychain: true,
     };
     let app = build(app, tauri::generate_context!(), system)?;
     app.run(|app, event| {

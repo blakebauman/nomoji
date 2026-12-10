@@ -2,15 +2,16 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use nomoji_bindings::{
-    AppInfo, Backlinks, Draft, EntryInfo, HighlightInfo, IpcError, LinkDestination, LinksToUpdate,
-    NoteContent, RevertChoice, RevertInfo, SearchResults, TagInfo, TurnDetails, TurnInfo, TurnPage,
-    VaultInfo,
+    AgentInfo, AgentSettings, AppInfo, ApprovalInfo, Backlinks, ConnectionInfo, Draft, EntryInfo,
+    HighlightInfo, IpcError, LinkDestination, LinksToUpdate, NoteContent, RevertChoice, RevertInfo,
+    RunInfo, SearchResults, TagInfo, TurnDetails, TurnInfo, TurnPage, VaultInfo,
 };
 use nomoji_markdown::LinkKind;
 use nomoji_turn::{Session, SessionError, TurnRecord};
 use nomoji_vault::{ContentHash, VaultPath};
 use tauri::State;
 
+use crate::agents::Agents;
 use crate::recent::Recent;
 use crate::workspace::Workspace;
 
@@ -46,10 +47,14 @@ pub fn pick_folder(workspace: State<'_, Workspace>) -> Option<String> {
 pub fn open_vault(
     workspace: State<'_, Workspace>,
     recent: State<'_, Recent>,
+    agents: State<'_, Agents>,
     path: String,
     allow_large: bool,
 ) -> Result<VaultInfo, IpcError> {
-    workspace.open(Path::new(&path), allow_large)?;
+    let opened = workspace.open(Path::new(&path), allow_large);
+    // Failing can close the last one.
+    agents.follow(&workspace);
+    opened?;
     let vault = current(&workspace)?;
     recent.add(Path::new(&vault.path));
     Ok(vault)
@@ -98,8 +103,9 @@ pub fn recent_vaults(recent: State<'_, Recent>) -> Vec<VaultInfo> {
 
 #[tauri::command(async)]
 #[specta::specta]
-pub fn close_vault(workspace: State<'_, Workspace>) {
+pub fn close_vault(workspace: State<'_, Workspace>, agents: State<'_, Agents>) {
     workspace.close();
+    agents.follow(&workspace);
 }
 
 #[tauri::command(async)]
@@ -364,6 +370,127 @@ pub fn highlights(
     let path = VaultPath::new(&path)?;
     let found = workspace.with_history(|session| session.highlights(&path))?;
     Ok(found.into_iter().map(Into::into).collect())
+}
+
+/// The agents that can use the open vault.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn agents(
+    workspace: State<'_, Workspace>,
+    agents: State<'_, Agents>,
+) -> Result<Vec<AgentInfo>, IpcError> {
+    agents.list(&workspace)
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn save_agent(
+    workspace: State<'_, Workspace>,
+    agents: State<'_, Agents>,
+    agent: AgentSettings,
+    is_new: bool,
+) -> Result<(), IpcError> {
+    agents.save(&workspace, agent, is_new)
+}
+
+/// Removes an agent, after stopping it. What it has done stays.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn remove_agent(
+    workspace: State<'_, Workspace>,
+    agents: State<'_, Agents>,
+    id: String,
+) -> Result<(), IpcError> {
+    agents.remove(&workspace, &id)
+}
+
+/// Lets another program connect as an agent. Says how.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn connect_agent(
+    workspace: State<'_, Workspace>,
+    agents: State<'_, Agents>,
+    id: String,
+) -> Result<ConnectionInfo, IpcError> {
+    agents.connect(&workspace, &id)
+}
+
+/// Keeps other programs from connecting as an agent.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn disconnect_agent(agents: State<'_, Agents>, id: String) -> Result<(), IpcError> {
+    agents.disconnect(&id)
+}
+
+/// Saves the key for an agent's model, for every agent that uses the same address. Returns whether
+/// it outlives the app.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn save_key(
+    workspace: State<'_, Workspace>,
+    agents: State<'_, Agents>,
+    id: String,
+    key: String,
+) -> Result<bool, IpcError> {
+    agents.save_key(&workspace, &id, &key)
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn remove_key(
+    workspace: State<'_, Workspace>,
+    agents: State<'_, Agents>,
+    id: String,
+) -> Result<(), IpcError> {
+    agents.remove_key(&workspace, &id)
+}
+
+/// Has an agent do something. Returns the run's id at once.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn run_agent(
+    workspace: State<'_, Workspace>,
+    agents: State<'_, Agents>,
+    id: String,
+    intent: String,
+) -> Result<u32, IpcError> {
+    agents.run(&workspace, &id, &intent)
+}
+
+/// Stops whatever an agent is doing, and abandons its turn.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn stop_agent(agents: State<'_, Agents>, id: String) -> Result<(), IpcError> {
+    agents.stop(&id)
+}
+
+/// What the agents that NOMOJI runs have done since the vault was opened, oldest first.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn agent_runs(agents: State<'_, Agents>) -> Result<Vec<RunInfo>, IpcError> {
+    agents.list_runs()
+}
+
+/// What the user has yet to decide, oldest first.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn approvals(workspace: State<'_, Workspace>) -> Result<Vec<ApprovalInfo>, IpcError> {
+    workspace.with(|session| -> Result<_, IpcError> {
+        Ok(session.approvals().into_iter().map(Into::into).collect())
+    })
+}
+
+/// Approves what an agent asked for, and if `all`, anything else like it for the rest of its turn.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn approve(workspace: State<'_, Workspace>, ticket: u32, all: bool) -> Result<(), IpcError> {
+    workspace.with_agent(|session| session.approve(ticket.into(), all))
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn deny(workspace: State<'_, Workspace>, ticket: u32, reason: String) -> Result<(), IpcError> {
+    workspace.with_agent(|session| session.deny(ticket.into(), &reason))
 }
 
 #[cfg(test)]

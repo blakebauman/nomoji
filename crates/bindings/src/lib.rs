@@ -1,5 +1,7 @@
 //! Types that cross the IPC boundary. `web/ipc` is generated from them.
 
+mod agents;
+
 use std::io;
 
 use nomoji_index::{IndexError, MovePlan};
@@ -7,6 +9,8 @@ use nomoji_turn::{Actor, Highlight, Note, Op, RevertPlan, RevertStep, SessionErr
 use nomoji_vault::{Entry, EntryKind, VaultError, VaultPathError};
 use serde::{Deserialize, Serialize};
 use specta::Type;
+
+pub use agents::*;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct AppInfo {

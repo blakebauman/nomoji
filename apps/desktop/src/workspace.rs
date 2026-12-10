@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -5,6 +6,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use nomoji_agents::{Host, ToolError};
 use nomoji_bindings::{IpcError, IpcErrorKind};
 use nomoji_index::{Index, IndexError};
 use nomoji_turn::{Edit, History, Progress, Session, SessionError, Trash};
@@ -42,13 +44,32 @@ struct Open {
 impl Open {
     /// Runs `action`, then has the index read whatever it changed.
     fn with<T>(&mut self, events: &Events, action: impl FnOnce(&mut Session) -> T) -> T {
+        self.with_changes(events, action).0
+    }
+
+    /// As `with`, for an action by or for an agent, which the UI has to be told of.
+    fn with_agent<T>(&mut self, events: &Events, action: impl FnOnce(&mut Session) -> T) -> T {
+        let (result, changed) = self.with_changes(events, action);
+        if !changed.is_empty() {
+            let paths = changed.iter().map(ToString::to_string).collect();
+            (events.changed)(VaultChanged { paths });
+        }
+        result
+    }
+
+    fn with_changes<T>(
+        &mut self,
+        events: &Events,
+        action: impl FnOnce(&mut Session) -> T,
+    ) -> (T, BTreeSet<VaultPath>) {
         let history = self.session.history_version();
         let result = action(&mut self.session);
         if self.session.history_version() != history {
             (events.history)();
         }
-        self.indexer.add(self.session.take_changed());
-        result
+        let changed = self.session.take_changed();
+        self.indexer.add(changed.clone());
+        (result, changed)
     }
 }
 
@@ -201,6 +222,28 @@ impl Workspace {
         self.with(action)
     }
 
+    /// As `with`, for what the user decides about an agent.
+    pub fn with_agent<T, E: Into<IpcError>>(
+        &self,
+        action: impl FnOnce(&mut Session) -> Result<T, E>,
+    ) -> Result<T, IpcError> {
+        let mut open = lock(&self.open);
+        let open = open.as_mut().ok_or_else(IpcError::no_vault)?;
+        open.with_agent(&self.events, action).map_err(Into::into)
+    }
+
+    /// The open vault, for agents.
+    pub fn agent_access(&self) -> Option<AgentAccess> {
+        let open = lock(&self.open);
+        let found = open.as_ref()?;
+        Some(AgentAccess {
+            root: found.session.vault().root().to_owned(),
+            open: Arc::downgrade(&self.open),
+            history: found.history.clone(),
+            events: self.events.clone(),
+        })
+    }
+
     /// Asks the index something. Other commands can run meanwhile.
     pub fn index<T>(
         &self,
@@ -237,6 +280,47 @@ impl Workspace {
                 result => return result,
             }
         }
+    }
+}
+
+/// Lets agents use one vault, for as long as it is open.
+#[derive(Clone)]
+pub struct AgentAccess {
+    pub root: PathBuf,
+    open: Weak<Mutex<Option<Open>>>,
+    /// Tells this vault from whichever is opened next.
+    history: Arc<Latch>,
+    events: Arc<Events>,
+}
+
+impl AgentAccess {
+    pub fn is_same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.history, &other.history)
+    }
+
+    fn with<T>(&self, action: impl FnOnce(&mut Open) -> T) -> Result<T, ToolError> {
+        self.history.wait();
+        let target = self.open.upgrade().ok_or(ToolError::NoVault)?;
+        let mut open = lock(&target);
+        match open.as_mut() {
+            Some(open) if Arc::ptr_eq(&open.history, &self.history) => Ok(action(open)),
+            _ => Err(ToolError::NoVault),
+        }
+    }
+}
+
+impl Host for AgentAccess {
+    fn with_session(&self, action: &mut dyn FnMut(&mut Session)) -> Result<(), ToolError> {
+        self.with(|open| open.with_agent(&self.events, action))
+    }
+
+    fn with_index(&self, query: &mut dyn FnMut(&Index)) -> Result<(), ToolError> {
+        let indexer = self.with(|open| open.indexer.clone())?;
+        let result = indexer.with(|index| {
+            query(index);
+            Ok(())
+        });
+        result.map_err(|error| ToolError::Index(error.message))
     }
 }
 
