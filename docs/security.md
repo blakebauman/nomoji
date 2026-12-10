@@ -35,7 +35,7 @@ While NOMOJI is closed, another program on your computer could listen on its por
 
 ## Network
 
-NOMOJI sends nothing anywhere, except when you start an agent that runs on a model. It then sends what you asked, and what the agent reads, to the address its settings name. The agent's page shows each request. There is no telemetry.
+NOMOJI sends nothing anywhere, except when you start an agent that runs on a model. It then sends what you asked, and what the agent reads, to the address its settings name. The agent's page shows each request. Images from the web aren't loaded. There is no telemetry.
 
 ## Keys
 
@@ -47,3 +47,7 @@ NOMOJI sends nothing anywhere, except when you start an agent that runs on a mod
 ## Vaults from others
 
 Agents' settings are in the vault, in `.nomoji/agents.json`, so anyone who can change a vault's files can change what its agents may do, and what address they send notes to. They can't start one or connect to one: that takes you, or a token from your computer. Before you start an agent in a vault that others can change, look at its settings.
+
+CSS snippets are also in the vault, in `.nomoji/snippets`. One can restyle anything NOMOJI shows, such as to hide that an agent needs your approval. So a snippet does nothing until you switch it on, and that is remembered on your computer instead of in the vault. Once it is on, later changes to its file take effect too.
+
+Notes can't run anything. HTML in them is shown as text.

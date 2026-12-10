@@ -69,7 +69,8 @@
       { id: "vault.close", name: "Close vault", run: () => workspace.closeVault() },
       ...workspace.recentVaults.map(({ name, path }) => ({
         id: `vault.open:${path}`,
-        name: `Open vault: ${name}`,
+        // Two can have the same name.
+        name: `Open vault: ${workspace.recentVaults.some((other) => other.name === name && other.path !== path) ? path : name}`,
         run: () => workspace.openVault(path, false),
       })),
     ]);
