@@ -6,6 +6,7 @@ disallowed-methods = [
   { path = "nomoji_vault::Vault::replace", reason = "only `turn` writes", allow-invalid = true },
   { path = "nomoji_vault::Vault::rename", reason = "only `turn` writes", allow-invalid = true },
   { path = "nomoji_vault::Vault::create_folder", reason = "only `turn` writes", allow-invalid = true },
+  { path = "nomoji_vault::Vault::trash", reason = "only `turn` writes", allow-invalid = true },
   { path = "nomoji_vault::Vault::write_state", reason = "only `turn` writes", allow-invalid = true },
   { path = "nomoji_vault::Vault::remove_state", reason = "only `turn` writes", allow-invalid = true },
   { path = "nomoji_vault::Vault::write_cache", reason = "only `turn` writes", allow-invalid = true },

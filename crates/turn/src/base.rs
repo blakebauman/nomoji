@@ -91,6 +91,19 @@ impl Base {
         }
     }
 
+    /// The change that deleting a file would make.
+    pub fn deletion(&self, vault: &Vault, path: &VaultPath) -> Option<Change> {
+        let known = self.files.get(path.as_str())?;
+        let content = self.content(vault, &known.version.sha256);
+        Some(Change::deleted(path, (known.version.clone(), content.as_deref())))
+    }
+
+    pub fn remove(&mut self, vault: &Vault, path: &VaultPath) {
+        if let Some(old) = self.files.remove(path.as_str()) {
+            self.drop_copy(vault, &old.version.sha256);
+        }
+    }
+
     /// Compares the vault with the last known state, without accepting the differences. The first
     /// time, there is nothing to compare with and this accepts everything.
     pub fn detect(&mut self, vault: &Vault) -> Result<Vec<Change>, SessionError> {

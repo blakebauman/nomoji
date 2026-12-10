@@ -6,6 +6,6 @@ use specta_typescript::Typescript;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/ipc/src/bindings.ts");
-    nomoji_desktop::ipc().export(Typescript::default(), out)?;
+    nomoji_desktop::ipc::<tauri::Wry>().export(Typescript::default(), out)?;
     Ok(())
 }

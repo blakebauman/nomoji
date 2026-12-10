@@ -2,6 +2,7 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::time::SystemTime;
 
 use sha2::{Digest, Sha256};
@@ -23,6 +24,26 @@ impl ContentHash {
 impl fmt::Display for ContentHash {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+    }
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+#[error("not a SHA-256 hash")]
+pub struct ParseHashError;
+
+impl FromStr for ContentHash {
+    type Err = ParseHashError;
+
+    fn from_str(hex: &str) -> Result<Self, Self::Err> {
+        if hex.len() != 64 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(ParseHashError);
+        }
+        let mut hash = [0; 32];
+        for (index, byte) in hash.iter_mut().enumerate() {
+            let pair = &hex[index * 2..index * 2 + 2];
+            *byte = u8::from_str_radix(pair, 16).map_err(|_| ParseHashError)?;
+        }
+        Ok(Self(hash))
     }
 }
 
@@ -196,6 +217,17 @@ impl Vault {
         fs::create_dir(&target).map_err(|error| exists_or_io(error, path))
     }
 
+    /// Removes a file or folder with `remove`, normally [`move_to_trash`].
+    pub fn trash(
+        &self,
+        path: &VaultPath,
+        remove: fn(&Path) -> io::Result<()>,
+    ) -> Result<(), VaultError> {
+        let target = self.resolve(path)?;
+        fs::symlink_metadata(&target)?;
+        Ok(remove(&target)?)
+    }
+
     /// Atomically writes a file in `.nomoji/`.
     pub fn write_state(&self, name: &str, bytes: &[u8]) -> Result<(), VaultError> {
         let target = self.root.join(".nomoji").join(name);
@@ -229,7 +261,9 @@ impl Vault {
     pub fn lock(&self) -> Result<Option<File>, VaultError> {
         let target = self.root.join(".nomoji").join("lock");
         create_parent(&target)?;
-        let file = File::options().create(true).append(true).open(target)?;
+        // Windows will not lock a file opened only for appending.
+        let file =
+            File::options().read(true).write(true).create(true).truncate(false).open(target)?;
         match file.try_lock() {
             Ok(()) => Ok(Some(file)),
             Err(fs::TryLockError::WouldBlock) => Ok(None),
@@ -272,6 +306,19 @@ impl Vault {
         temp.write_all(bytes)?;
         Ok(temp)
     }
+}
+
+/// Moves a file or folder to the system trash.
+pub fn move_to_trash(path: &Path) -> io::Result<()> {
+    #[allow(unused_mut)]
+    let mut context = trash::TrashContext::new();
+    // The default asks Finder to do it, which needs the user's permission.
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        context.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    context.delete(path).map_err(io::Error::other)
 }
 
 fn exists_or_io(error: io::Error, path: &VaultPath) -> VaultError {
@@ -534,6 +581,11 @@ mod tests {
 
     #[test]
     fn hashes_are_sha256() {
+        let hash = ContentHash::of(b"text");
+        assert_eq!(hash.to_string().parse(), Ok(hash));
+        for bad in ["", "e3b0", &"\u{e9}".repeat(32)] {
+            assert_eq!(bad.parse::<ContentHash>(), Err(ParseHashError));
+        }
         assert_eq!(
             ContentHash::of(b"").to_string(),
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

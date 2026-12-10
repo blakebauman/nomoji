@@ -1,0 +1,98 @@
+use std::path::Path;
+
+use nomoji_bindings::{AppInfo, EntryInfo, IpcError, NoteContent, VaultInfo};
+use nomoji_vault::{ContentHash, VaultPath};
+use tauri::State;
+
+use crate::workspace::Workspace;
+
+// `async` runs a command off the UI thread. They all wait on the disk.
+
+#[tauri::command]
+#[specta::specta]
+pub fn app_info() -> AppInfo {
+    AppInfo::current()
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn open_vault(workspace: State<'_, Workspace>, path: String) -> Result<VaultInfo, IpcError> {
+    workspace.open(Path::new(&path))?;
+    workspace.with(|session| -> Result<_, IpcError> {
+        let root = session.vault().root();
+        let name = root.file_name().unwrap_or(root.as_os_str());
+        Ok(VaultInfo {
+            name: name.to_string_lossy().into_owned(),
+            path: root.to_string_lossy().into_owned(),
+        })
+    })
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn list_entries(workspace: State<'_, Workspace>) -> Result<Vec<EntryInfo>, IpcError> {
+    let scan = workspace.with(|session| session.vault().scan())?;
+    Ok(scan.entries.into_iter().map(Into::into).collect())
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn open_note(workspace: State<'_, Workspace>, path: String) -> Result<NoteContent, IpcError> {
+    let path = VaultPath::new(&path)?;
+    Ok(workspace.with(|session| session.open_note(&path))?.into())
+}
+
+/// Saves an open note if the disk still holds the content `expected` identifies. Returns the hash
+/// to expect next time.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn save_note(
+    workspace: State<'_, Workspace>,
+    path: String,
+    content: String,
+    expected: String,
+) -> Result<String, IpcError> {
+    let path = VaultPath::new(&path)?;
+    let expected: ContentHash = expected.parse().map_err(|error| IpcError::invalid(&error))?;
+    let hash = workspace.with(|session| session.save_note(&path, &content, expected))?;
+    Ok(hash.to_string())
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn close_note(workspace: State<'_, Workspace>, path: String) -> Result<(), IpcError> {
+    let path = VaultPath::new(&path)?;
+    workspace.with(|session| session.close_note(&path))
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn create_note(workspace: State<'_, Workspace>, path: String) -> Result<(), IpcError> {
+    let path = VaultPath::new(&path)?;
+    workspace.with(|session| session.create_note(&path, ""))
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn create_folder(workspace: State<'_, Workspace>, path: String) -> Result<(), IpcError> {
+    let path = VaultPath::new(&path)?;
+    workspace.with(|session| session.create_folder(&path))
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn move_entry(
+    workspace: State<'_, Workspace>,
+    from: String,
+    to: String,
+) -> Result<(), IpcError> {
+    let (from, to) = (VaultPath::new(&from)?, VaultPath::new(&to)?);
+    workspace.with(|session| session.move_entry(&from, &to))
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn trash_entry(workspace: State<'_, Workspace>, path: String) -> Result<(), IpcError> {
+    let path = VaultPath::new(&path)?;
+    workspace.with(|session| session.trash_entry(&path))
+}

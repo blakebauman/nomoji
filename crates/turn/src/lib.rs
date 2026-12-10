@@ -10,5 +10,5 @@ mod state;
 
 pub use actor::{Actor, ParseActorError};
 pub use record::{Change, FORMAT, FileVersion, Op, RecordError, TurnRecord};
-pub use session::{IDLE_TIMEOUT, Note, Session, SessionError};
+pub use session::{IDLE_TIMEOUT, Note, Session, SessionError, Trash};
 pub use state::{InvalidTransition, TurnState};

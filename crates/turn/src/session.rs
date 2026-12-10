@@ -41,6 +41,9 @@ pub struct Note {
     pub hash: ContentHash,
 }
 
+/// How to delete a file or folder.
+pub type Trash = fn(&Path) -> io::Result<()>;
+
 type Clock = Box<dyn Fn() -> ZonedDateTime + Send>;
 
 /// An open vault: the only way to change its files.
@@ -51,6 +54,7 @@ pub struct Session {
     leases: HashMap<String, Actor>,
     editing: Option<HumanTurn>,
     base: Base,
+    trash: Trash,
     _lock: File,
 }
 
@@ -76,10 +80,15 @@ struct HumanTurn {
 
 impl Session {
     pub fn open(root: &Path) -> Result<Self, SessionError> {
-        Self::with_clock(root, Box::new(ZonedDateTime::now))
+        Self::open_with_trash(root, nomoji_vault::move_to_trash)
     }
 
-    fn with_clock(root: &Path, clock: Clock) -> Result<Self, SessionError> {
+    /// Opens a vault whose deleted files go somewhere other than the system trash.
+    pub fn open_with_trash(root: &Path, trash: Trash) -> Result<Self, SessionError> {
+        Self::with_clock(root, trash, Box::new(ZonedDateTime::now))
+    }
+
+    fn with_clock(root: &Path, trash: Trash, clock: Clock) -> Result<Self, SessionError> {
         let vault = Vault::open(root)?;
         let lock = vault.lock()?.ok_or(SessionError::AlreadyOpen)?;
         let base = Base::load(&vault)?;
@@ -90,6 +99,7 @@ impl Session {
             leases: HashMap::new(),
             editing: None,
             base,
+            trash,
             _lock: lock,
         };
         session.recover()?;
@@ -218,17 +228,12 @@ impl Session {
     /// Moves a note or a folder, as a turn of its own. The human's leases move with it.
     pub fn move_entry(&mut self, from: &VaultPath, to: &VaultPath) -> Result<(), SessionError> {
         self.sync()?;
-        let entries = self.vault.scan()?.entries;
         let mut moves = Vec::new();
-        for entry in entries.into_iter().filter(|entry| entry.kind == EntryKind::File) {
-            let Some(rest) = within(from, &entry.path) else { continue };
-            if let Some(holder) = self.lease_holder(&entry.path).filter(|h| **h != self.human) {
-                let holder = holder.clone();
-                return Err(SessionError::LeaseHeld { path: entry.path, holder });
-            }
+        for source in self.writable_files(from)? {
             // Both halves are valid paths, so the result is too.
+            let rest = within(from, &source).unwrap_or_default();
             if let Ok(target) = VaultPath::new(&format!("{to}{rest}")) {
-                moves.push((entry.path, target));
+                moves.push((source, target));
             }
         }
         let mut changes = Vec::new();
@@ -247,6 +252,43 @@ impl Session {
             }
         }
         Ok(())
+    }
+
+    /// Moves a note or a folder to the trash, as a turn of its own.
+    pub fn trash_entry(&mut self, path: &VaultPath) -> Result<(), SessionError> {
+        self.sync()?;
+        // End the turn first, so that the deletion starts from its result.
+        self.end_turn()?;
+        let files = self.writable_files(path)?;
+        let changes = files.iter().filter_map(|file| self.base.deletion(&self.vault, file));
+        let (changes, trash) = (changes.collect(), self.trash);
+        self.single_turn(changes, |vault, base| {
+            vault.trash(path, trash)?;
+            files.iter().for_each(|file| base.remove(vault, file));
+            Ok(())
+        })?;
+        for file in &files {
+            self.leases.remove(&lease_key(file));
+        }
+        Ok(())
+    }
+
+    /// The files at or under `path`, if no other actor is editing any of them.
+    fn writable_files(&self, path: &VaultPath) -> Result<Vec<VaultPath>, SessionError> {
+        let mut files = Vec::new();
+        for entry in self.vault.scan()?.entries {
+            if entry.kind != EntryKind::File || within(path, &entry.path).is_none() {
+                continue;
+            }
+            match self.lease_holder(&entry.path) {
+                Some(holder) if *holder != self.human => {
+                    let holder = holder.clone();
+                    return Err(SessionError::LeaseHeld { path: entry.path, holder });
+                }
+                _ => files.push(entry.path),
+            }
+        }
+        Ok(files)
     }
 
     pub fn lease_holder(&self, path: &VaultPath) -> Option<&Actor> {
@@ -375,7 +417,10 @@ impl Session {
         let bytes = match self.vault.read(&path) {
             Ok(bytes) => bytes,
             Err(VaultError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
-                return Ok(false);
+                if change.after.is_none() {
+                    self.base.remove(&self.vault, &path);
+                }
+                return Ok(change.after.is_none());
             }
             Err(error) => return Err(error.into()),
         };
@@ -440,6 +485,10 @@ mod tests {
     use super::*;
     use crate::Op;
 
+    fn remove(path: &Path) -> io::Result<()> {
+        if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }
+    }
+
     struct Fixture {
         dir: tempfile::TempDir,
         session: Session,
@@ -453,7 +502,7 @@ mod tests {
             let now = Arc::new(Mutex::new(start));
             let shared = now.clone();
             let clock: Clock = Box::new(move || shared.lock().unwrap().clone());
-            let session = Session::with_clock(dir.path(), clock).unwrap();
+            let session = Session::with_clock(dir.path(), remove, clock).unwrap();
             Self { dir, session, now }
         }
 
@@ -496,7 +545,7 @@ mod tests {
             self.session = Session::open(spare.path()).unwrap();
             let shared = self.now.clone();
             let clock: Clock = Box::new(move || shared.lock().unwrap().clone());
-            self.session = Session::with_clock(self.dir.path(), clock).unwrap();
+            self.session = Session::with_clock(self.dir.path(), remove, clock).unwrap();
         }
 
         /// Stops part-way through saving `text`, before or after the note is written.
@@ -856,6 +905,46 @@ mod tests {
         }
     }
 
+    #[test]
+    fn trashing_a_folder_records_what_was_in_it() {
+        let mut f = Fixture::new();
+        f.write("f/a.md", "one\n");
+        f.write("f/b.md", "b\n");
+        f.edit("f/a.md", "two\n");
+        f.session.trash_entry(&path("f")).unwrap();
+        assert!(!f.dir.path().join("f").exists());
+        assert_eq!(f.session.sync().unwrap(), []);
+        assert_eq!(f.session.lease_holder(&path("f/a.md")), None);
+        let [_edit, trashed] = &f.records()[..] else { panic!("expected two turns") };
+        assert_eq!(
+            summary(trashed),
+            [
+                (Op::Deleted, "f/a.md", Some("@@ -1 +0,0 @@\n-two\n")),
+                (Op::Deleted, "f/b.md", Some("@@ -1 +0,0 @@\n-b\n")),
+            ]
+        );
+        assert!(f.session.trash_entry(&path("f")).is_err());
+    }
+
+    #[test]
+    fn an_interrupted_deletion_is_recorded_only_if_it_happened() {
+        for happened in [false, true] {
+            let mut f = Fixture::new();
+            f.write("a.md", "one\n");
+            f.session.sync().unwrap();
+            let external = f.external().len();
+            let mut record = f.session.start_turn(Actor::Human("local".into()));
+            record.set_change(f.session.base.deletion(&f.session.vault, &path("a.md")).unwrap());
+            f.session.begin(&record, None).unwrap();
+            if happened {
+                fs::remove_file(f.dir.path().join("a.md")).unwrap();
+            }
+            f.crash();
+            assert_eq!(f.records().len(), usize::from(happened));
+            assert_eq!(f.external().len(), external);
+        }
+    }
+
     mod replay {
         use std::collections::BTreeMap;
 
@@ -868,6 +957,7 @@ mod tests {
             Edit(usize, u8),
             Create(usize, u8),
             Move(usize, usize),
+            Trash(usize),
             OutsideWrite(usize, u8),
             OutsideDelete(usize),
             OutsideMove(usize, usize),
@@ -886,6 +976,7 @@ mod tests {
                 4 => (name(), text()).prop_map(|(n, t)| Step::Edit(n, t)),
                 2 => (name(), text()).prop_map(|(n, t)| Step::Create(n, t)),
                 1 => (name(), name()).prop_map(|(a, b)| Step::Move(a, b)),
+                1 => name().prop_map(Step::Trash),
                 3 => (name(), text()).prop_map(|(n, t)| Step::OutsideWrite(n, t)),
                 1 => name().prop_map(Step::OutsideDelete),
                 1 => (name(), name()).prop_map(|(a, b)| Step::OutsideMove(a, b)),
@@ -911,6 +1002,9 @@ mod tests {
                 }
                 Step::Move(a, b) => {
                     let _ = f.session.move_entry(&path(NAMES[a]), &path(NAMES[b]));
+                }
+                Step::Trash(n) => {
+                    let _ = f.session.trash_entry(&path(NAMES[n]));
                 }
                 Step::OutsideWrite(n, t) => f.write(NAMES[n], &t.to_string()),
                 Step::OutsideDelete(n) => {

@@ -29,4 +29,4 @@ specta = { version = "=2.0.0-rc.28", features = ["derive", "function"] }
 specta-typescript = "=0.0.15"
 tauri = "2.13"
 tauri-build = "2.8"
-tauri-specta = { version = "=2.0.0-rc.29", features = ["typescript"] }
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }

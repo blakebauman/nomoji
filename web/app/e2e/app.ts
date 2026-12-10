@@ -1,0 +1,149 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { test as base, type Page } from "@playwright/test";
+
+/** What the Rust core sends back: see `apps/desktop/examples/e2e-bridge.rs`. */
+type Message =
+  | { id: number; ok: unknown }
+  | { id: number; error: unknown }
+  | { event: string; payload: unknown };
+
+type Result = { ok: unknown } | { error: unknown };
+
+/** The real Rust commands, running without a window. */
+class Core {
+  #next = 0;
+  #waiting = new Map<number, (result: Result) => void>();
+  #process: ChildProcess;
+  onEvent: (event: string, payload: unknown) => void = () => {};
+
+  constructor() {
+    this.#process = spawn(
+      "cargo",
+      ["run", "-q", "-p", "nomoji-desktop", "--example", "e2e-bridge"],
+      { stdio: ["pipe", "pipe", "inherit"] },
+    );
+    const { stdout } = this.#process;
+    if (!stdout) throw new Error("the bridge has no output");
+    createInterface({ input: stdout }).on("line", (line) => {
+      const message = JSON.parse(line) as Message;
+      if ("event" in message) {
+        this.onEvent(message.event, message.payload);
+      } else {
+        this.#waiting.get(message.id)?.(message);
+        this.#waiting.delete(message.id);
+      }
+    });
+    this.#process.on("exit", () => {
+      for (const resolve of this.#waiting.values()) resolve({ error: "the core stopped" });
+    });
+  }
+
+  invoke(cmd: string, args: unknown): Promise<Result> {
+    const id = this.#next++;
+    return new Promise((resolve) => {
+      this.#waiting.set(id, resolve);
+      this.#process.stdin?.write(`${JSON.stringify({ id, cmd, args: args ?? {} })}\n`);
+    });
+  }
+
+  async stop() {
+    const stopped = new Promise((resolve) => this.#process.once("exit", resolve));
+    this.#process.stdin?.end();
+    await stopped;
+  }
+}
+
+/** Stands in for Tauri in the page, passing commands to `core`. */
+async function connect(page: Page, core: Core) {
+  await page.exposeFunction("__coreInvoke", (cmd: string, args: unknown) => core.invoke(cmd, args));
+  await page.addInitScript(() => {
+    const callbacks = new Map<number, (value: unknown) => void>();
+    const listeners = new Map<number, { event: string; handler: number }>();
+    let next = 1;
+    const internals = {
+      transformCallback(callback: (value: unknown) => void) {
+        callbacks.set(next, callback);
+        return next++;
+      },
+      unregisterCallback: (id: number) => callbacks.delete(id),
+      async invoke(cmd: string, args: { event: string; handler: number; eventId: number }) {
+        if (cmd === "plugin:event|listen") {
+          listeners.set(args.handler, args);
+          return args.handler;
+        }
+        if (cmd === "plugin:event|unlisten") return listeners.delete(args.eventId);
+        const invoke = Reflect.get(window, "__coreInvoke");
+        const result: { ok: unknown } | { error: unknown } = await invoke(cmd, args);
+        if ("error" in result) throw result.error;
+        return result.ok;
+      },
+    };
+    Object.assign(window, {
+      __TAURI_INTERNALS__: internals,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: {
+        unregisterListener: (_event: string, id: number) => listeners.delete(id),
+      },
+      __coreEvent(event: string, payload: unknown) {
+        for (const [id, listener] of listeners) {
+          if (listener.event === event) callbacks.get(listener.handler)?.({ event, id, payload });
+        }
+      },
+    });
+  });
+  core.onEvent = (event, payload) => {
+    // The page may be navigating or closed, and then has no listeners to miss it.
+    page
+      .evaluate(([name, value]) => Reflect.get(window, "__coreEvent")?.(name, value), [
+        event,
+        payload,
+      ] as const)
+      .catch(() => {});
+  };
+}
+
+export interface TurnRecord {
+  actor: string;
+  state: string;
+  changes: { op: string; path: string; from?: string }[];
+}
+
+/** An empty vault folder. */
+export class TestVault {
+  constructor(readonly path: string) {}
+
+  file(name: string) {
+    return join(this.path, name);
+  }
+
+  /** Every change record, oldest first. */
+  async turns(): Promise<TurnRecord[]> {
+    const dir = this.file(".nomoji/turns");
+    const names = await readdir(dir, { recursive: true });
+    const records = names.filter((name) => name.endsWith(".changes.json")).sort();
+    return Promise.all(
+      records.map(async (name) => JSON.parse(await readFile(join(dir, name), "utf8"))),
+    );
+  }
+}
+
+export const test = base.extend<{ vault: TestVault }>({
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured argument.
+  vault: async ({}, use) => {
+    const path = await mkdtemp(join(tmpdir(), "nomoji-"));
+    await use(new TestVault(path));
+    await rm(path, { recursive: true, force: true, maxRetries: 5 });
+  },
+  // Depends on `vault` so that the core has stopped before the folder is removed.
+  page: async ({ page, vault: _vault }, use) => {
+    const core = new Core();
+    await connect(page, core);
+    await use(page);
+    await core.stop();
+  },
+});
+
+export { expect } from "@playwright/test";

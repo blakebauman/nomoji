@@ -11,11 +11,16 @@ name = "nomoji_desktop"
 
 [dependencies]
 nomoji-bindings.workspace = true
+nomoji-turn.workspace = true
+nomoji-vault.workspace = true
+serde.workspace = true
 specta.workspace = true
 tauri.workspace = true
 tauri-specta.workspace = true
 
 [dev-dependencies]
+serde_json = "1"
+tauri = { workspace = true, features = ["test"] }
 specta-typescript.workspace = true
 
 [build-dependencies]

@@ -2,10 +2,30 @@
 
 import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 import type { InvokeOptions } from "@tauri-apps/api/core";
+import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	openVault: (path: string, options?: InvokeOptions) => typedError<VaultInfo, IpcError>(__TAURI_INVOKE("open_vault", { path }, options)),
+	listEntries: (options?: InvokeOptions) => typedError<EntryInfo[], IpcError>(__TAURI_INVOKE("list_entries", undefined, options)),
+	openNote: (path: string, options?: InvokeOptions) => typedError<NoteContent, IpcError>(__TAURI_INVOKE("open_note", { path }, options)),
+	/**
+	 *  Saves an open note if the disk still holds the content `expected` identifies. Returns the hash
+	 *  to expect next time.
+	 */
+	saveNote: (path: string, content: string, expected: string, options?: InvokeOptions) => typedError<string, IpcError>(__TAURI_INVOKE("save_note", { path, content, expected }, options)),
+	closeNote: (path: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("close_note", { path }, options)),
+	createNote: (path: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("create_note", { path }, options)),
+	createFolder: (path: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("create_folder", { path }, options)),
+	moveEntry: (from: string, to: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("move_entry", { from, to }, options)),
+	trashEntry: (path: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("trash_entry", { path }, options)),
+};
+
+/** Events */
+export const events = {
+	syncFailed: makeEvent<SyncFailed, SyncFailed>("sync-failed"),
+	vaultChanged: makeEvent<VaultChanged, VaultChanged>("vault-changed"),
 };
 
 /* Types */
@@ -13,3 +33,79 @@ export type AppInfo = {
 	name: string,
 	version: string,
 };
+
+export type EntryInfo = {
+	path: string,
+	folder: boolean,
+};
+
+/**  Why a command failed. */
+export type IpcError = {
+	kind: IpcErrorKind,
+	/**  For people to read. */
+	message: string,
+};
+
+export type IpcErrorKind = 
+/**  The file changed on disk since it was read. */
+"stale" | "exists" | "notFound" | 
+/**  Another actor is editing the note. */
+"leaseHeld" | "notText" | "invalidPath" | "noVault" | 
+/**  Another NOMOJI process has the vault open. */
+"alreadyOpen" | "other";
+
+export type NoteContent = {
+	content: string,
+	/**  Identifies this content when saving over it. */
+	hash: string,
+};
+
+/**  Checking for changes by other programs failed. */
+export type SyncFailed = {
+	message: string,
+};
+
+/**  Other programs changed these paths. */
+export type VaultChanged = {
+	paths: string[],
+};
+
+export type VaultInfo = {
+	name: string,
+	path: string,
+};
+
+/* Tauri Specta runtime */
+async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {
+    try {
+        return { status: "ok", data: await result };
+    } catch (e) {
+        if (e instanceof Error) throw e;
+        return { status: "error", error: e as any };
+    }
+}
+
+type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
+
+type EventEmitTo<T> = [T] extends [null] ? (target: __TAURI_EVENT.EventTarget | string) => Promise<void> : (target: __TAURI_EVENT.EventTarget | string, payload: T) => Promise<void>;
+
+function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload: TEmit) => unknown, deserialize?: (payload: any) => TListen) {
+    const mapEvent = (cb: __TAURI_EVENT.EventCallback<TListen>) => (event: __TAURI_EVENT.Event<any>) => cb({ ...event, payload: deserialize ? deserialize(event.payload) : event.payload });
+    const mapPayload = (payload: TEmit) => serialize ? serialize(payload) : payload;
+
+    const base = {
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => __TAURI_EVENT.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => __TAURI_EVENT.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    };
+
+    const fn = (target: import("@tauri-apps/api/webview").Webview | import("@tauri-apps/api/window").Window) => ({
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => target.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => target.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    });
+
+    return Object.assign(fn, base);
+}
