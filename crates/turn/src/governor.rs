@@ -565,12 +565,20 @@ impl Session {
         if !removes_lines_of(original.as_deref().unwrap_or(&current), &current, content) {
             return Ok(false);
         }
+        // Whether the turns go all the way back to one that created this very note.
+        let mut name = path.to_string();
+        let mut created = false;
         let turns = self.turns_of(path)?;
-        let agent = |record: &TurnRecord| matches!(record.actor, Actor::Agent(_));
-        let created = turns.last().is_some_and(|oldest| {
-            oldest.reverts.is_none() && oldest.changes.iter().any(|c| c.op == Op::Created)
-        });
-        Ok(!(created && turns.iter().all(agent)))
+        for turn in &turns {
+            let Some(change) = turn.changes.iter().find(|change| change.path == name) else {
+                break;
+            };
+            created = change.op == Op::Created && turn.reverts.is_none();
+            if let Some(from) = &change.from {
+                name.clone_from(from);
+            }
+        }
+        Ok(!(created && turns.iter().all(|turn| matches!(turn.actor, Actor::Agent(_)))))
     }
 
     /// Checks a change, and works out what it would do.
@@ -1317,6 +1325,34 @@ mod tests {
         f.session.abandon_turn(&turn, "").unwrap();
         assert_eq!(f.session.approvals(), []);
         assert!(f.dir.path().join("b.md").exists());
+    }
+
+    #[test]
+    fn only_what_agents_alone_wrote_is_theirs_to_overwrite() {
+        let dir = tempfile::tempdir().unwrap();
+        // From before NOMOJI, so nothing says who wrote it.
+        fs::write(dir.path().join("a.md"), "one\n").unwrap();
+        let session = Session::open_with_trash(dir.path(), remove).unwrap();
+        let mut f = Fixture { dir, session };
+        let turn = f.start(gated("a", "**"));
+        f.write(&turn, &create("b.md", "b\n"));
+        f.write(&turn, &edit("a.md", "one\n", "one\ntwo\n"));
+        f.ask(&turn, &edit("a.md", "one\ntwo\n", "two\n"));
+        f.session.abandon_turn(&turn, "").unwrap();
+        // In a later turn too.
+        let turn = f.start(gated("a", "**"));
+        f.ask(&turn, &edit("a.md", "one\ntwo\n", "two\n"));
+        f.write(&turn, &rename("b.md", "c.md"));
+        f.write(&turn, &edit("c.md", "b\n", "c\n"));
+        f.session.abandon_turn(&turn, "").unwrap();
+        // Until a human writes in it.
+        let turn = f.start(gated("a", "**"));
+        f.write(&turn, &edit("c.md", "c\n", "d\n"));
+        f.session.abandon_turn(&turn, "").unwrap();
+        fs::write(f.dir.path().join("c.md"), "d\nmine\n").unwrap();
+        f.session.sync().unwrap();
+        let turn = f.start(gated("a", "**"));
+        f.ask(&turn, &edit("c.md", "d\nmine\n", "d\n"));
     }
 
     #[test]
