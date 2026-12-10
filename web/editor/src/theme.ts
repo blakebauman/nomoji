@@ -26,7 +26,35 @@ export const theme = EditorView.theme({
   ".cm-em": { fontStyle: "italic" },
   ".cm-strong": { fontWeight: "650" },
   ".cm-strike": { textDecoration: "line-through", color: "var(--muted)" },
-  ".cm-link": { color: "var(--accent)", textDecoration: "underline", textUnderlineOffset: "2px" },
+  ".cm-link": {
+    color: "var(--accent)",
+    textDecoration: "underline",
+    textUnderlineOffset: "2px",
+    cursor: "pointer",
+  },
+  ".cm-tag": { color: "var(--accent)" },
+  ".cm-tooltip": {
+    border: "1px solid var(--line)",
+    borderRadius: "7px",
+    color: "var(--ink)",
+    backgroundColor: "var(--bg)",
+    boxShadow: "0 6px 20px oklch(0 0 0 / 0.16)",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": {
+    maxHeight: "min(260px, 40vh)",
+    padding: "4px",
+    fontFamily: "inherit",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": {
+    padding: "4px 8px",
+    borderRadius: "4px",
+    lineHeight: "1.4",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
+    color: "var(--ink)",
+    backgroundColor: "var(--selected)",
+  },
+  ".cm-completionDetail": { marginLeft: "1em", fontStyle: "normal", color: "var(--muted)" },
   ".cm-code": {
     fontFamily: mono,
     fontSize: "0.9em",

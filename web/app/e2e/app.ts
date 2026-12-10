@@ -167,6 +167,13 @@ export const row = (page: Page, name: string) => page.getByRole("treeitem", { na
 
 export const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
 
+/** Every open note's tab. */
+export const tabs = (page: Page) =>
+  page.getByRole("tablist", { name: "Open notes" }).getByRole("tab");
+
+/** The panel of the active note. */
+export const panel = (page: Page) => page.getByRole("main").getByRole("tabpanel");
+
 /** The editor of the active note. */
 export const editor = (page: Page) => page.getByRole("textbox", { name: "Note" });
 

@@ -1,6 +1,7 @@
 //! The Tauri shell. Commands here stay thin and call into `crates/`.
 
 mod commands;
+mod indexer;
 #[cfg(target_os = "macos")]
 mod menu;
 mod recent;
@@ -39,6 +40,10 @@ pub struct OpenProgress {
     pub total: Option<u32>,
 }
 
+/// Searches, backlinks and tags may have changed.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct IndexChanged {}
+
 /// New vaults with more files and folders than this need the user's confirmation.
 const LARGE_FOLDER: usize = 10_000;
 
@@ -67,8 +72,13 @@ pub fn ipc<R: Runtime>() -> Builder<R> {
             commands::create_folder,
             commands::move_entry,
             commands::trash_entry,
+            commands::links_to_update,
+            commands::search,
+            commands::tags,
+            commands::backlinks,
+            commands::resolve_link,
         ])
-        .events(collect_events![VaultChanged, SyncFailed, OpenProgress])
+        .events(collect_events![VaultChanged, SyncFailed, OpenProgress, IndexChanged])
 }
 
 /// What the app needs from the system, so that tests can replace it.
@@ -92,13 +102,14 @@ pub fn build<R: Runtime>(
     let app = app.invoke_handler(ipc.invoke_handler()).build(context)?;
     ipc.mount_events(&app);
     let handle = app.handle();
-    let (picker, changed, failed, progress) =
-        (handle.clone(), handle.clone(), handle.clone(), handle.clone());
+    let (picker, changed, failed, progress, indexed) =
+        (handle.clone(), handle.clone(), handle.clone(), handle.clone(), handle.clone());
     let reported = Mutex::new(Instant::now());
     // A window that is closing cannot be told of events, and does not need to be.
     let events = Events {
         changed: Box::new(move |event| drop(event.emit(&changed))),
         failed: Box::new(move |event| drop(event.emit(&failed))),
+        indexed: Box::new(move || drop(IndexChanged {}.emit(&indexed))),
         progress: Box::new(move |event| {
             let mut reported = reported.lock().unwrap_or_else(PoisonError::into_inner);
             if reported.elapsed() >= PROGRESS_INTERVAL {

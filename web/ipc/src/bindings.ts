@@ -35,12 +35,27 @@ export const commands = {
 	drafts: (options?: InvokeOptions) => typedError<Draft[], IpcError>(__TAURI_INVOKE("drafts", undefined, options)),
 	createNote: (path: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("create_note", { path }, options)),
 	createFolder: (path: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("create_folder", { path }, options)),
-	moveEntry: (from: string, to: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("move_entry", { from, to }, options)),
+	/**
+	 *  Moves a file or folder. Returns the notes whose links should have been updated but were not,
+	 *  because another program changed them.
+	 */
+	moveEntry: (from: string, to: string, updateLinks: boolean, options?: InvokeOptions) => typedError<string[], IpcError>(__TAURI_INVOKE("move_entry", { from, to, updateLinks }, options)),
 	trashEntry: (path: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("trash_entry", { path }, options)),
+	/**  The links that moving a file or folder would break. */
+	linksToUpdate: (from: string, to: string, options?: InvokeOptions) => typedError<LinksToUpdate, IpcError>(__TAURI_INVOKE("links_to_update", { from, to }, options)),
+	/**  Finds notes: see `nomoji_index` for what `query` can hold. */
+	search: (query: string, options?: InvokeOptions) => typedError<SearchResults, IpcError>(__TAURI_INVOKE("search", { query }, options)),
+	/**  Every tag in the vault, in alphabetical order. */
+	tags: (options?: InvokeOptions) => typedError<TagInfo[], IpcError>(__TAURI_INVOKE("tags", undefined, options)),
+	/**  The notes that refer to a note. */
+	backlinks: (path: string, options?: InvokeOptions) => typedError<Backlinks, IpcError>(__TAURI_INVOKE("backlinks", { path }, options)),
+	/**  Where a link in the note `from` leads. `null` if that does not exist. */
+	resolveLink: (from: string, target: string, wiki: boolean, options?: InvokeOptions) => typedError<LinkDestination_Serialize | null, IpcError>(__TAURI_INVOKE("resolve_link", { from, target, wiki }, options)),
 };
 
 /** Events */
 export const events = {
+	indexChanged: makeEvent<IndexChanged, IndexChanged>("index-changed"),
 	openProgress: makeEvent<OpenProgress_Serialize, OpenProgress_Deserialize>("open-progress"),
 	syncFailed: makeEvent<SyncFailed, SyncFailed>("sync-failed"),
 	vaultChanged: makeEvent<VaultChanged, VaultChanged>("vault-changed"),
@@ -50,6 +65,14 @@ export const events = {
 export type AppInfo = {
 	name: string,
 	version: string,
+};
+
+export type Backlinks = {
+	/**  How many notes link to it. `linked` may hold fewer. */
+	linkedNotes: number,
+	linked: Mentions[],
+	/**  Notes that use its name without a link. */
+	unlinked: Mentions[],
 };
 
 /**  Text that could not be saved to its note. */
@@ -62,6 +85,15 @@ export type EntryInfo = {
 	path: string,
 	folder: boolean,
 };
+
+export type Excerpt = {
+	/**  Counted from 0. */
+	line: number,
+	parts: Part[],
+};
+
+/**  Searches, backlinks and tags may have changed. */
+export type IndexChanged = Record<string, never>;
 
 /**  Why a command failed. */
 export type IpcError = {
@@ -79,6 +111,33 @@ export type IpcErrorKind =
 "alreadyOpen" | 
 /**  The folder has so many files that the user should confirm opening it. */
 "largeFolder" | "cancelled" | "other";
+
+export type LinkDestination = LinkDestination_Serialize | LinkDestination_Deserialize;
+
+export type LinkDestination_Deserialize = {
+	path: string,
+	/**  Counted from 0. `null` unless the link names part of the note. */
+	line?: number | null,
+};
+
+export type LinkDestination_Serialize = {
+	path: string,
+	/**  Counted from 0. `null` unless the link names part of the note. */
+	line: number | null,
+};
+
+/**  The links that a move would break. */
+export type LinksToUpdate = {
+	links: number,
+	/**  How many notes they are in. */
+	notes: number,
+};
+
+/**  The lines of a note that matched. */
+export type Mentions = {
+	path: string,
+	excerpts: Excerpt[],
+};
 
 export type NoteContent = {
 	content: string,
@@ -103,9 +162,30 @@ export type OpenProgress_Serialize = {
 	total: number | null,
 };
 
+/**  Part of a line of text. */
+export type Part = {
+	text: string,
+	/**  Whether this part is what matched. */
+	matched: boolean,
+};
+
+export type SearchResults = {
+	/**  How many notes match. `notes` may hold fewer. */
+	total: number,
+	/**  Best first. */
+	notes: Mentions[],
+};
+
 /**  Checking for changes by other programs failed. */
 export type SyncFailed = {
 	message: string,
+};
+
+export type TagInfo = {
+	/**  Without the `#`. */
+	name: string,
+	/**  How many notes have it. */
+	count: number,
 };
 
 /**  Other programs changed these paths. */

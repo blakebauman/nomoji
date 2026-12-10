@@ -5,16 +5,20 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nomoji_bindings::IpcError;
-use nomoji_turn::{Progress, Session, SessionError, Trash};
-use nomoji_vault::{Vault, VaultError, WatchEvent, Watcher};
+use nomoji_bindings::{IpcError, IpcErrorKind};
+use nomoji_index::{Index, IndexError};
+use nomoji_turn::{Edit, Progress, Session, SessionError, Trash};
+use nomoji_vault::{Vault, VaultError, VaultPath, WatchEvent, Watcher};
 
+use crate::indexer::Indexer;
 use crate::{OpenProgress, SyncFailed, VaultChanged};
 
 /// How long the disk must be quiet before checking it, so one save is not seen in pieces.
 const SETTLE: Duration = Duration::from_millis(100);
 /// How long a busy disk can put off the check.
 const MAX_SETTLE: Duration = Duration::from_secs(1);
+/// How often to try a move again when the notes it edits keep changing.
+const MOVE_ATTEMPTS: usize = 3;
 const IDLE_CHECK: Duration = Duration::from_secs(10);
 
 /// The open vault, if any.
@@ -30,13 +34,31 @@ pub struct Workspace {
 
 struct Open {
     session: Session,
+    indexer: Arc<Indexer>,
     _watcher: Watcher,
+}
+
+impl Open {
+    /// Runs `action`, then has the index read whatever it changed.
+    fn with<T>(&mut self, action: impl FnOnce(&mut Session) -> T) -> T {
+        let result = action(&mut self.session);
+        self.indexer.add(self.session.take_changed());
+        result
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.indexer.close();
+    }
 }
 
 pub struct Events {
     pub changed: Box<dyn Fn(VaultChanged) + Send + Sync>,
     pub failed: Box<dyn Fn(SyncFailed) + Send + Sync>,
     pub progress: Box<dyn Fn(OpenProgress) + Send + Sync>,
+    /// Queries may have new results.
+    pub indexed: Box<dyn Fn() + Send + Sync>,
 }
 
 impl Workspace {
@@ -79,7 +101,12 @@ impl Workspace {
         if opening.cancelled() {
             return Err(IpcError::cancelled());
         }
-        *lock(&self.open) = Some(Open { session, _watcher: watcher });
+        let events = self.events.clone();
+        let indexer = Indexer::start(session.vault().clone(), move |result| match result {
+            Ok(()) => (events.indexed)(),
+            Err(message) => (events.failed)(SyncFailed { message }),
+        });
+        *lock(&self.open) = Some(Open { session, indexer, _watcher: watcher });
         let (target, events) = (Arc::downgrade(&self.open), self.events.clone());
         thread::spawn(move || follow(&receive, &target, &events));
         Ok(())
@@ -129,7 +156,45 @@ impl Workspace {
     ) -> Result<T, IpcError> {
         let mut open = lock(&self.open);
         let open = open.as_mut().ok_or_else(IpcError::no_vault)?;
-        action(&mut open.session).map_err(Into::into)
+        open.with(action).map_err(Into::into)
+    }
+
+    /// Asks the index something. Other commands can run meanwhile.
+    pub fn index<T>(
+        &self,
+        query: impl FnOnce(&Index) -> Result<T, IndexError>,
+    ) -> Result<T, IpcError> {
+        let indexer = match &*lock(&self.open) {
+            Some(open) => open.indexer.clone(),
+            None => return Err(IpcError::no_vault()),
+        };
+        indexer.with(query)
+    }
+
+    /// Moves a file or folder. Returns the notes whose links should have been updated but were
+    /// not, because another program changed them.
+    pub fn move_entry(
+        &self,
+        from: &VaultPath,
+        to: &VaultPath,
+        update_links: bool,
+    ) -> Result<Vec<VaultPath>, IpcError> {
+        let mut attempt = 1;
+        loop {
+            let mut edits = Vec::new();
+            if update_links {
+                for edit in self.index(|index| Ok(index.plan_move(from, to)))?.edits {
+                    let (path, expected, content) = (edit.path, edit.expected, edit.content);
+                    edits.push(Edit { path, expected, content });
+                }
+            }
+            match self.with(|session| session.move_entry(from, to, &edits)) {
+                Err(error) if error.kind == IpcErrorKind::Stale && attempt < MOVE_ATTEMPTS => {
+                    attempt += 1;
+                }
+                result => return result,
+            }
+        }
     }
 }
 
@@ -179,7 +244,7 @@ fn follow(receive: &Receiver<WatchEvent>, target: &Weak<Mutex<Option<Open>>>, ev
         };
         let Some(target) = target.upgrade() else { return };
         let result = match lock(&target).as_mut() {
-            Some(open) => check(&mut open.session, changed),
+            Some(open) => open.with(|session| check(session, changed)),
             None => return,
         };
         match result {
@@ -197,7 +262,7 @@ fn check(session: &mut Session, changed: bool) -> Result<Vec<String>, SessionErr
 }
 
 /// A panic elsewhere leaves nothing half-done here that the vault's own journal does not cover.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -214,6 +279,7 @@ mod tests {
             changed: Box::new(|_| {}),
             failed: Box::new(|_| {}),
             progress: Box::new(move |_| progress()),
+            indexed: Box::new(|| {}),
         };
         Workspace::new(|_| Ok(()), 2, || None, events)
     }

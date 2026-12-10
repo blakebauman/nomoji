@@ -60,12 +60,11 @@
 <style>
   .tabs {
     display: flex;
-    flex: none;
-    height: 38px;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
     overflow-x: auto;
     scrollbar-width: none;
-    background: var(--panel);
-    border-bottom: 1px solid var(--line);
   }
 
   .tab {

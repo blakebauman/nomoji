@@ -16,11 +16,15 @@
         doc: buffer.text,
         label: "Note",
         onChange: (text) => buffer.edit(text),
+        onFollow: (link) => workspace.followLink(buffer.path, link),
+        suggest: (query) => workspace.suggestLinks(query),
       }),
     );
     buffer.onReplace = (text) => editor.replace(text);
-    const stop = workspace.onFocusEditor(() => {
-      if (active) editor.focus();
+    const stop = workspace.onFocusEditor((line) => {
+      if (!active) return;
+      if (line === undefined) editor.focus();
+      else editor.reveal(line);
     });
     return () => {
       stop();

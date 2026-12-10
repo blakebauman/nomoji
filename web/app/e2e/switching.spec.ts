@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { editor, expect, open, row, tab, test } from "./app";
+import { editor, expect, open, row, tab, tabs, test } from "./app";
 
 test("finds and opens a note from the keyboard", async ({ page, vault }) => {
   await open(page, vault, { "Work/Atlas.md": "maps", "Beta.md": "b", "Gamma.md": "g" });
@@ -137,7 +137,7 @@ test("switching vaults saves first and takes nothing along", async ({ page, vaul
     await page.getByRole("button", { name: /^Vault:/ }).click();
     await page.getByRole("menuitem", { name: basename(vault.path) }).click();
     await expect(page.getByRole("button", { name: /^Vault: nomoji-(?!other)/ })).toBeVisible();
-    await expect(page.getByRole("tab")).toHaveCount(0);
+    await expect(tabs(page)).toHaveCount(0);
     expect(await readFile(join(other, "a.md"), "utf8")).toBe("other!");
     await row(page, "a").click();
     await editor(page).press("x");

@@ -1,11 +1,18 @@
 use std::path::Path;
 
-use nomoji_bindings::{AppInfo, Draft, EntryInfo, IpcError, NoteContent, VaultInfo};
+use nomoji_bindings::{
+    AppInfo, Backlinks, Draft, EntryInfo, IpcError, LinkDestination, LinksToUpdate, NoteContent,
+    SearchResults, TagInfo, VaultInfo,
+};
+use nomoji_markdown::LinkKind;
 use nomoji_vault::{ContentHash, VaultPath};
 use tauri::State;
 
 use crate::recent::Recent;
 use crate::workspace::Workspace;
+
+/// How many notes a search shows.
+const SEARCH_LIMIT: usize = 50;
 
 // `async` runs a command off the UI thread. They all wait on the disk.
 
@@ -162,16 +169,69 @@ pub fn create_folder(workspace: State<'_, Workspace>, path: String) -> Result<()
     workspace.with(|session| session.create_folder(&path))
 }
 
+/// Moves a file or folder. Returns the notes whose links should have been updated but were not,
+/// because another program changed them.
 #[tauri::command(async)]
 #[specta::specta]
 pub fn move_entry(
     workspace: State<'_, Workspace>,
     from: String,
     to: String,
-) -> Result<(), IpcError> {
+    update_links: bool,
+) -> Result<Vec<String>, IpcError> {
     let (from, to) = (VaultPath::new(&from)?, VaultPath::new(&to)?);
-    workspace.with(|session| session.move_entry(&from, &to, &[]))?;
-    Ok(())
+    let skipped = workspace.move_entry(&from, &to, update_links)?;
+    Ok(skipped.iter().map(ToString::to_string).collect())
+}
+
+/// The links that moving a file or folder would break.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn links_to_update(
+    workspace: State<'_, Workspace>,
+    from: String,
+    to: String,
+) -> Result<LinksToUpdate, IpcError> {
+    let (from, to) = (VaultPath::new(&from)?, VaultPath::new(&to)?);
+    Ok(workspace.index(|index| Ok(index.plan_move(&from, &to)))?.into())
+}
+
+/// Finds notes: see `nomoji_index` for what `query` can hold.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn search(workspace: State<'_, Workspace>, query: String) -> Result<SearchResults, IpcError> {
+    Ok(workspace.index(|index| index.search(&query, SEARCH_LIMIT))?.into())
+}
+
+/// Every tag in the vault, in alphabetical order.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn tags(workspace: State<'_, Workspace>) -> Result<Vec<TagInfo>, IpcError> {
+    let tags = workspace.index(|index| Ok(index.tags()))?;
+    Ok(tags.into_iter().map(Into::into).collect())
+}
+
+/// The notes that refer to a note.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn backlinks(workspace: State<'_, Workspace>, path: String) -> Result<Backlinks, IpcError> {
+    let path = VaultPath::new(&path)?;
+    Ok(workspace.index(|index| index.backlinks(&path))?.into())
+}
+
+/// Where a link in the note `from` leads. `null` if that does not exist.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn resolve_link(
+    workspace: State<'_, Workspace>,
+    from: String,
+    target: String,
+    wiki: bool,
+) -> Result<Option<LinkDestination>, IpcError> {
+    let from = VaultPath::new(&from)?;
+    let kind = if wiki { LinkKind::Wiki } else { LinkKind::Markdown };
+    let found = workspace.index(|index| Ok(index.destination(kind, &target, &from)))?;
+    Ok(found.map(Into::into))
 }
 
 #[tauri::command(async)]

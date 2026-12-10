@@ -3,6 +3,7 @@ import {
   basename,
   hiddenExtension,
   join,
+  normalize,
   parent,
   rebase,
   title,
@@ -31,4 +32,10 @@ test("notes hide their extension and other files keep it", () => {
 test("new names avoid existing ones, ignoring case", () => {
   expect(unusedPath([], "a", "Untitled", ".md")).toBe("a/Untitled.md");
   expect(unusedPath(["untitled.md", "Untitled 2.md"], "", "Untitled", ".md")).toBe("Untitled 3.md");
+});
+
+test("normalize follows dots without hiding that a path leaves the vault", () => {
+  expect(normalize("a/./b/../c.md")).toBe("a/c.md");
+  expect(normalize("/a.md")).toBe("a.md");
+  expect(normalize("a/../../b.md")).toBe("../b.md");
 });

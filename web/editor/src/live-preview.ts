@@ -20,6 +20,9 @@ const spans: Record<string, Decoration> = Object.fromEntries(
     Link: "cm-link",
     Autolink: "cm-link",
     URL: "cm-link",
+    WikiLink: "cm-link",
+    WikiEmbed: "cm-link",
+    Hashtag: "cm-tag",
   }).map(([node, name]) => [node, Decoration.mark({ class: name })]),
 );
 
@@ -165,6 +168,13 @@ export function decorate(
           case "LinkMark":
             if (node.parent?.name === "Autolink") hide(node.from, node.to);
             break;
+          case "WikiLink": {
+            const [open, bar, close] = node.getChildren("WikiLinkMark");
+            // Without `|text`, the second mark is the last one.
+            if (open && bar) hide(open.from, close ? bar.to : open.to);
+            if (bar) hide((close ?? bar).from, node.to);
+            break;
+          }
           case "FencedCode":
             eachLine(node.from, node.to, codeLine);
             break;

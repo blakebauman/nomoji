@@ -3,8 +3,12 @@ import { markdown, markdownKeymap, markdownLanguage } from "@codemirror/lang-mar
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { changeBetween, lineSeparator } from "./document";
+import { followLinks, type Link, type LinkSuggestion, suggestLinks } from "./links";
 import { livePreview } from "./live-preview";
+import { syntax } from "./syntax";
 import { theme } from "./theme";
+
+export type { Link, LinkSuggestion };
 
 export interface EditorOptions {
   parent: HTMLElement;
@@ -13,16 +17,28 @@ export interface EditorOptions {
   label: string;
   /** Called with the whole document after the user edits it. */
   onChange: (doc: string) => void;
+  onFollow: (link: Link) => void;
+  /** The notes to suggest linking to, best first. */
+  suggest: (query: string) => LinkSuggestion[];
 }
 
 export interface Editor {
   /** Replaces the document without calling `onChange`, keeping the cursor's place. */
   replace(doc: string): void;
   focus(): void;
+  /** Puts the cursor at the start of a line, counted from 0, and shows it. */
+  reveal(line: number): void;
   destroy(): void;
 }
 
-export function createEditor({ parent, doc, label, onChange }: EditorOptions): Editor {
+export function createEditor({
+  parent,
+  doc,
+  label,
+  onChange,
+  onFollow,
+  suggest,
+}: EditorOptions): Editor {
   let replacing = false;
 
   const createState = (content: string) =>
@@ -31,8 +47,10 @@ export function createEditor({ parent, doc, label, onChange }: EditorOptions): E
       extensions: [
         EditorState.lineSeparator.of(lineSeparator(content)),
         history(),
+        followLinks(onFollow),
+        suggestLinks(suggest),
         keymap.of([...markdownKeymap, ...historyKeymap, ...defaultKeymap]),
-        markdown({ base: markdownLanguage, addKeymap: false }),
+        markdown({ base: markdownLanguage, extensions: syntax, addKeymap: false }),
         livePreview,
         theme,
         EditorView.lineWrapping,
@@ -59,6 +77,15 @@ export function createEditor({ parent, doc, label, onChange }: EditorOptions): E
       replacing = false;
     },
     focus: () => view.focus(),
+    reveal(line) {
+      const { doc } = view.state;
+      const { from } = doc.line(Math.min(line + 1, doc.lines));
+      view.dispatch({
+        selection: { anchor: from },
+        effects: EditorView.scrollIntoView(from, { y: "center" }),
+      });
+      view.focus();
+    },
     destroy: () => view.destroy(),
   };
 }

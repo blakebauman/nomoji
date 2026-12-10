@@ -3,13 +3,14 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { expect, test } from "vitest";
 import { decorate } from "./live-preview";
+import { syntax } from "./syntax";
 
 /** What shows on screen: hidden text removed, and `•`, `☐` or `☑` for widgets. */
 function shown(doc: string, cursor: number | null = null): string {
   const state = EditorState.create({
     doc,
     selection: { anchor: cursor ?? 0 },
-    extensions: markdown({ base: markdownLanguage }),
+    extensions: markdown({ base: markdownLanguage, extensions: syntax }),
   });
   ensureSyntaxTree(state, doc.length, 5000);
   let text = "";
@@ -29,7 +30,10 @@ function shown(doc: string, cursor: number | null = null): string {
 
 /** The text each style covers. */
 function styled(doc: string): [string, string][] {
-  const state = EditorState.create({ doc, extensions: markdown({ base: markdownLanguage }) });
+  const state = EditorState.create({
+    doc,
+    extensions: markdown({ base: markdownLanguage, extensions: syntax }),
+  });
   ensureSyntaxTree(state, doc.length, 5000);
   const found: [string, string][] = [];
   decorate(state, [{ from: 0, to: doc.length }], false).between(
@@ -58,7 +62,7 @@ test.each([
   expect(shown(doc)).toBe(expected);
 });
 
-test.each(["[text]", "[[Wikilink]]", "a * b", "snake_case_name", "#tag", "![image](x.png)"])(
+test.each(["[text]", "a * b", "snake_case_name", "#tag", "![image](x.png)"])(
   "leaves alone what is not syntax: %j",
   (doc) => {
     expect(shown(doc)).toBe(doc);
@@ -78,4 +82,16 @@ test("styles what it stands for", () => {
     ["cm-strong", "**b**"],
     ["cm-link", "[l](u)"],
   ]);
+});
+
+test("wikilinks show their text or target", () => {
+  expect(shown("a [[b]] [[c#d|e]] ![[f.png]]")).toBe("a b e ![[f.png]]");
+  expect(shown("a [[b]]", 0)).toBe("a [[b]]");
+  expect(styled("[[b|c]] #tag/x a#no #1 `#d [[e]]` ![[f]]")).toEqual([
+    ["cm-tag", "#tag/x"],
+    ["cm-link", "![[f]]"],
+    ["cm-link", "[[b|c]]"],
+    ["cm-code", "`#d [[e]]`"],
+  ]);
+  expect(styled("[[]] [[a] ] [[b")).toEqual([]);
 });

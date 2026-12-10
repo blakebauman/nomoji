@@ -54,6 +54,9 @@ importers:
 
   editor:
     dependencies:
+      '@codemirror/autocomplete':
+        specifier: ^6.20.4
+        version: 6.20.4
       '@codemirror/commands':
         specifier: ^6.11.2
         version: 6.11.2
@@ -69,6 +72,9 @@ importers:
       '@codemirror/view':
         specifier: ^6.44.2
         version: 6.44.2
+      '@lezer/markdown':
+        specifier: ^1.8.3
+        version: 1.8.3
     devDependencies:
       vitest:
         specifier: ^5.1.2

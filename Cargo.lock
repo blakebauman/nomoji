@@ -2224,6 +2224,8 @@ name = "nomoji-desktop"
 version = "0.0.0"
 dependencies = [
  "nomoji-bindings",
+ "nomoji-index",
+ "nomoji-markdown",
  "nomoji-turn",
  "nomoji-vault",
  "serde",

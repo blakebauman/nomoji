@@ -2,6 +2,7 @@
 
 use std::io;
 
+use nomoji_index::{IndexError, MovePlan};
 use nomoji_turn::{Note, SessionError};
 use nomoji_vault::{Entry, EntryKind, VaultError, VaultPathError};
 use serde::Serialize;
@@ -57,6 +58,123 @@ pub struct Draft {
     pub content: String,
 }
 
+/// Part of a line of text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct Part {
+    pub text: String,
+    /// Whether this part is what matched.
+    pub matched: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct Excerpt {
+    /// Counted from 0.
+    pub line: u32,
+    pub parts: Vec<Part>,
+}
+
+/// The lines of a note that matched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct Mentions {
+    pub path: String,
+    pub excerpts: Vec<Excerpt>,
+}
+
+impl From<nomoji_index::Mentions> for Mentions {
+    fn from(mentions: nomoji_index::Mentions) -> Self {
+        let part = |part: nomoji_index::Part| Part { text: part.text, matched: part.matched };
+        let excerpt = |excerpt: nomoji_index::Excerpt| Excerpt {
+            line: count(excerpt.line),
+            parts: excerpt.parts.into_iter().map(part).collect(),
+        };
+        let excerpts = mentions.excerpts.into_iter().map(excerpt).collect();
+        Self { path: mentions.path.to_string(), excerpts }
+    }
+}
+
+fn all(mentions: Vec<nomoji_index::Mentions>) -> Vec<Mentions> {
+    mentions.into_iter().map(Into::into).collect()
+}
+
+fn count(number: usize) -> u32 {
+    number.try_into().unwrap_or(u32::MAX)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct SearchResults {
+    /// How many notes match. `notes` may hold fewer.
+    pub total: u32,
+    /// Best first.
+    pub notes: Vec<Mentions>,
+}
+
+impl From<nomoji_index::SearchResults> for SearchResults {
+    fn from(results: nomoji_index::SearchResults) -> Self {
+        Self { total: count(results.total), notes: all(results.notes) }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Backlinks {
+    /// How many notes link to it. `linked` may hold fewer.
+    pub linked_notes: u32,
+    pub linked: Vec<Mentions>,
+    /// Notes that use its name without a link.
+    pub unlinked: Vec<Mentions>,
+}
+
+impl From<nomoji_index::Backlinks> for Backlinks {
+    fn from(found: nomoji_index::Backlinks) -> Self {
+        Self {
+            linked_notes: count(found.linked_notes),
+            linked: all(found.linked),
+            unlinked: all(found.unlinked),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct TagInfo {
+    /// Without the `#`.
+    pub name: String,
+    /// How many notes have it.
+    pub count: u32,
+}
+
+impl From<(String, usize)> for TagInfo {
+    fn from((name, notes): (String, usize)) -> Self {
+        Self { name, count: count(notes) }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct LinkDestination {
+    pub path: String,
+    /// Counted from 0. `null` unless the link names part of the note.
+    pub line: Option<u32>,
+}
+
+impl From<nomoji_index::Destination> for LinkDestination {
+    fn from(found: nomoji_index::Destination) -> Self {
+        Self { path: found.path.to_string(), line: found.line.map(count) }
+    }
+}
+
+/// The links that a move would break.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct LinksToUpdate {
+    pub links: u32,
+    /// How many notes they are in.
+    pub notes: u32,
+}
+
+impl From<MovePlan> for LinksToUpdate {
+    fn from(plan: MovePlan) -> Self {
+        Self { links: count(plan.links), notes: count(plan.edits.len()) }
+    }
+}
+
 /// Why a command failed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct IpcError {
@@ -107,6 +225,10 @@ impl IpcError {
         Self { kind: IpcErrorKind::Other, message }
     }
 
+    pub fn other(error: &impl ToString) -> Self {
+        Self { kind: IpcErrorKind::Other, message: error.to_string() }
+    }
+
     pub fn invalid(error: &impl ToString) -> Self {
         Self { kind: IpcErrorKind::InvalidPath, message: error.to_string() }
     }
@@ -137,6 +259,15 @@ impl From<SessionError> for IpcError {
             _ => IpcErrorKind::Other,
         };
         Self { kind, message: error.to_string() }
+    }
+}
+
+impl From<IndexError> for IpcError {
+    fn from(error: IndexError) -> Self {
+        match error {
+            IndexError::Vault(error) => error.into(),
+            error @ IndexError::Search(_) => Self::other(&error),
+        }
     }
 }
 

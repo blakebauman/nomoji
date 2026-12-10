@@ -45,3 +45,15 @@ export function unusedPath(
     if (!lower.has(path.toLowerCase())) return path;
   }
 }
+
+/** Follows any `.` and `..` in a path. One that leaves the vault keeps its `..`. */
+export function normalize(path: string): string {
+  const parts: string[] = [];
+  for (const part of path.split("/")) {
+    if (part === "..") {
+      if (parts.length && parts.at(-1) !== "..") parts.pop();
+      else parts.push(part);
+    } else if (part && part !== ".") parts.push(part);
+  }
+  return parts.join("/");
+}

@@ -1,3 +1,4 @@
+import type { Link, LinkSuggestion } from "@nomoji/editor";
 import {
   commands,
   type EntryInfo,
@@ -8,12 +9,24 @@ import {
 } from "@nomoji/ipc";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { tick } from "svelte";
+import { search } from "../features/quick-switcher/search";
 import { Buffer } from "./buffer.svelte";
-import { basename, rebase, unusedPath, within } from "./paths";
+import { basename, join, normalize, parent, rebase, title, unusedPath, within } from "./paths";
 
 type Result<T> = { status: "ok"; data: T } | { status: "error"; error: IpcError };
 
 const UNSAVED = "Some changes couldn't be saved, so the vault is still open.";
+
+const MAX_SUGGESTIONS = 20;
+
+/** A question about the links that a move would break. */
+export interface LinkPrompt {
+  from: string;
+  links: number;
+  notes: number;
+  /** Whether to update them. `null` cancels the move. */
+  answer: (update: boolean | null) => void;
+}
 
 /** The open vault and everything the window shows of it. */
 export class Workspace {
@@ -29,10 +42,13 @@ export class Workspace {
   tabs = $state<Buffer[]>([]);
   activePath = $state<string | null>(null);
   error = $state<string | null>(null);
+  linkPrompt = $state.raw<LinkPrompt | null>(null);
+  /** Goes up whenever searches, backlinks and tags may have changed. */
+  indexVersion = $state(0);
   active = $derived(this.tabs.find((tab) => tab.path === this.activePath));
   /** Whether the user has been warned that closing loses changes. */
   #closeAnyway = false;
-  #focusEditor = new Set<() => void>();
+  #focusEditor = new Set<(line?: number) => void>();
 
   /** Connects to the core. Returns a function that disconnects. */
   start(): () => void {
@@ -43,6 +59,9 @@ export class Workspace {
       }),
       events.openProgress.listen(({ payload }) => {
         if (this.opening) this.opening = { ...this.opening, progress: payload };
+      }),
+      events.indexChanged.listen(() => {
+        this.indexVersion++;
       }),
       getCurrentWindow().onCloseRequested(async (event) => {
         await this.saveAll();
@@ -178,15 +197,50 @@ export class Workspace {
     if (entries) this.entries = entries;
   }
 
-  /** Calls `listener` when the active note should take the keyboard. Returns a way to stop. */
-  onFocusEditor(listener: () => void): () => void {
+  /**
+   * Calls `listener` when the active note should take the keyboard, with the line to go to if there
+   * is one. Returns a way to stop.
+   */
+  onFocusEditor(listener: (line?: number) => void): () => void {
     this.#focusEditor.add(listener);
     return () => this.#focusEditor.delete(listener);
   }
 
-  async focusEditor() {
+  async focusEditor(line?: number) {
     await tick();
-    for (const listener of this.#focusEditor) listener();
+    for (const listener of this.#focusEditor) listener(line);
+  }
+
+  /** Opens what a link in the note at `from` leads to, creating it if need be. */
+  async followLink(from: string, { target, wiki }: Link) {
+    const result = await this.#run(commands.resolveLink(from, target, wiki));
+    if (result === undefined) return;
+    if (result) {
+      await this.openNote(result.path);
+      if (this.activePath === result.path) await this.focusEditor(result.line ?? undefined);
+      return;
+    }
+    const name = target.replace(/#.*$/, "").trim();
+    const path = /\.md$/i.test(name) ? name : `${name}.md`;
+    const relative = !wiki || /^\.{1,2}\//.test(path);
+    const created = relative && !path.startsWith("/") ? join(parent(from), path) : path;
+    if (await this.createNoteAt(normalize(created))) await this.focusEditor();
+  }
+
+  /** Notes to suggest linking to. */
+  suggestLinks(query: string): LinkSuggestion[] {
+    const files = this.entries.filter((entry) => !entry.folder).map((entry) => entry.path);
+    const count = new Map<string, number>();
+    for (const path of files) {
+      const name = basename(path).toLowerCase();
+      count.set(name, (count.get(name) ?? 0) + 1);
+    }
+    const notes = files.filter((path) => /\.md$/i.test(path));
+    return search(notes, query, MAX_SUGGESTIONS).map((path) => {
+      const unique = count.get(basename(path).toLowerCase()) === 1;
+      const target = unique ? title(path) : path.replace(/\.md$/i, "");
+      return { title: title(path), detail: parent(path), target };
+    });
   }
 
   /** Saves every note. Returns whether nothing is left unsaved. */
@@ -246,17 +300,40 @@ export class Workspace {
 
   /** Returns whether it moved. */
   async move(from: string, to: string): Promise<boolean> {
-    return this.#settled(from, async () => {
-      if ((await this.#run(commands.moveEntry(from, to))) === undefined) return false;
+    // The links to count may not be saved yet.
+    await this.saveAll();
+    const broken = await this.#run(commands.linksToUpdate(from, to));
+    if (!broken) return false;
+    const update = broken.links > 0 ? await this.#askAboutLinks({ from, ...broken }) : false;
+    if (update === null) return false;
+    const others = update ? this.tabs.filter((tab) => !within(from, tab.path)) : [];
+    return this.#settled(from, others, async () => {
+      const skipped = await this.#run(commands.moveEntry(from, to, update));
+      if (!skipped) return false;
       for (const tab of this.tabs) tab.path = rebase(tab.path, from, to);
       if (this.activePath !== null) this.activePath = rebase(this.activePath, from, to);
+      if (update) await Promise.all(this.tabs.map((tab) => tab.diskChanged()));
       await this.refresh();
+      if (skipped.length) {
+        const names = skipped.map(title).join(", ");
+        this.error = `Links in ${names} weren't updated, because another program changed them.`;
+      }
       return true;
     });
   }
 
+  #askAboutLinks(question: Omit<LinkPrompt, "answer">): Promise<boolean | null> {
+    return new Promise((resolve) => {
+      const answer = (update: boolean | null) => {
+        this.linkPrompt = null;
+        resolve(update);
+      };
+      this.linkPrompt = { ...question, answer };
+    });
+  }
+
   async trash(path: string): Promise<boolean> {
-    return this.#settled(path, async () => {
+    return this.#settled(path, [], async () => {
       if ((await this.#run(commands.trashEntry(path))) === undefined) return false;
       this.#removeTabs((tab) => within(path, tab.path));
       await this.refresh();
@@ -264,8 +341,11 @@ export class Workspace {
     });
   }
 
-  /** Runs `action` with the notes at or under `path` saved and not being written. */
-  async #settled(path: string, action: () => Promise<boolean>): Promise<boolean> {
+  /**
+   * Runs `action` with the notes at or under `path` saved and not being written. Does the same for
+   * `others` if it can.
+   */
+  async #settled(path: string, others: Buffer[], action: () => Promise<boolean>): Promise<boolean> {
     const tabs = this.tabs.filter((tab) => within(path, tab.path));
     try {
       for (const tab of tabs) {
@@ -274,9 +354,10 @@ export class Workspace {
         this.error = `${basename(tab.path)} has changes that couldn't be saved.`;
         return false;
       }
+      for (const tab of others) await tab.hold();
       return await action();
     } finally {
-      for (const tab of tabs) tab.release();
+      for (const tab of [...tabs, ...others]) tab.release();
     }
   }
 

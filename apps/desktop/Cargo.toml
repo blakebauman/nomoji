@@ -11,6 +11,8 @@ name = "nomoji_desktop"
 
 [dependencies]
 nomoji-bindings.workspace = true
+nomoji-index.workspace = true
+nomoji-markdown.workspace = true
 nomoji-turn.workspace = true
 nomoji-vault.workspace = true
 serde.workspace = true

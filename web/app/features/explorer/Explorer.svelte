@@ -301,10 +301,9 @@
 <style>
   nav {
     display: flex;
+    flex: 1;
     flex-direction: column;
     min-height: 0;
-    background: var(--panel);
-    border-right: 1px solid var(--line);
     user-select: none;
   }
 
