@@ -10,5 +10,6 @@ mod text;
 pub use graph::{Backlinks, Destination};
 pub use index::{Index, IndexError};
 pub use moves::{LinkEdit, MovePlan};
+pub use nomoji_markdown::split_frontmatter;
 pub use query::SearchResults;
 pub use text::{Excerpt, Mentions, Part};

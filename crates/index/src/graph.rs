@@ -92,6 +92,27 @@ impl Index {
         Ok(Backlinks { linked_notes: counts.len(), linked, unlinked })
     }
 
+    /// The links in a note, as written, and where each leads.
+    pub fn outgoing(&self, path: &VaultPath) -> Vec<(String, Option<VaultPath>)> {
+        let links = self.notes.get(path).into_iter().flat_map(|note| &note.links);
+        let links = links.filter(|link| !link.target.is_empty());
+        let leads = |link: &Link| follow(&self.files, link, path).cloned();
+        links.map(|link| (link.target.clone(), leads(link))).collect()
+    }
+
+    /// What a wikilink to `to` should say in the note `from`. `None` if none can lead there.
+    pub fn link_text(&self, from: &VaultPath, to: &VaultPath) -> Option<String> {
+        let strip = |text: &str| match to.is_note() {
+            true => text[..text.len() - 3].to_owned(),
+            false => text.to_owned(),
+        };
+        let works = |text: &String| {
+            !text.contains(['[', ']', '|', '#'])
+                && self.files.resolve(LinkKind::Wiki, text, from) == Some(to)
+        };
+        [strip(to.name()), strip(to.as_str())].into_iter().find(works)
+    }
+
     /// Where a link written as `target`, which may have an anchor, leads from the note `from`.
     pub fn destination(
         &self,

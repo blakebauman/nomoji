@@ -125,6 +125,16 @@ const ID: &str = "id";
 impl Index {
     /// Finds notes. See [`parse`] for what `query` can hold.
     pub fn search(&self, query: &str, limit: usize) -> Result<SearchResults, IndexError> {
+        self.search_within(query, limit, &|_| true)
+    }
+
+    /// Finds notes among those that `include` picks.
+    pub fn search_within(
+        &self,
+        query: &str,
+        limit: usize,
+        include: &dyn Fn(&VaultPath) -> bool,
+    ) -> Result<SearchResults, IndexError> {
         let clauses = parse(query);
         if clauses.is_empty() {
             return Ok(SearchResults::default());
@@ -150,7 +160,7 @@ impl Index {
             note.is_some_and(|note| clauses.iter().all(|clause| clause.allows(path, note)))
         };
         let found = ids.iter().filter_map(|id| self.by_id.get(id));
-        let mut paths: Vec<_> = found.filter(matches).collect();
+        let mut paths: Vec<_> = found.filter(matches).filter(|path| include(path)).collect();
         if phrases.is_empty() {
             // They all match equally.
             paths.sort();

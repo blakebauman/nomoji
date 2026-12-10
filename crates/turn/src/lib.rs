@@ -15,6 +15,8 @@ mod scope;
 mod session;
 mod state;
 
+pub use nomoji_vault::{ContentHash, VaultError, VaultPath};
+
 pub use actor::{Actor, ParseActorError};
 pub use governor::{
     AgentWrite, Approval, Budget, Gates, Grant, Limit, Refusal, TurnRequest, Wants, Wrote,

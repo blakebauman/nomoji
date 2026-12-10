@@ -869,9 +869,11 @@ mod tests {
                         content: edited(&text),
                     })
                 }),
-                Step::AgentMove(a, b) => {
-                    Some(AgentWrite::Move { from: path(NAMES[a]), to: path(NAMES[b]) })
-                }
+                Step::AgentMove(a, b) => Some(AgentWrite::Move {
+                    from: path(NAMES[a]),
+                    to: path(NAMES[b]),
+                    links: Vec::new(),
+                }),
                 Step::AgentDelete(n) => Some(AgentWrite::Delete { path: path(NAMES[n]) }),
                 _ => None,
             };

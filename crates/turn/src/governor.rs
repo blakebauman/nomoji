@@ -120,7 +120,8 @@ pub enum Grant {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[must_use]
 pub enum Wrote {
-    Done,
+    /// Made, but these notes could not have their links updated.
+    Done(Vec<VaultPath>),
     /// It needs the user's approval. Pass this to [`Session::poll_write`].
     Waiting(u64),
 }
@@ -147,12 +148,16 @@ pub enum AgentWrite {
         content: String,
     },
     Edit(Edit),
-    /// Updates links to a note that moved. Never needs approval.
-    Relink(Edit),
+    /// `links` updates the notes that link to it, where the turn may. Those edits never need
+    /// approval.
     Move {
         from: VaultPath,
         to: VaultPath,
+        links: Vec<Edit>,
     },
+    /// One of those edits.
+    #[doc(hidden)]
+    Relink(Edit),
     Delete {
         path: VaultPath,
     },
@@ -200,7 +205,7 @@ struct WaitingChange {
 struct DecidedChange {
     ticket: u64,
     turn: String,
-    result: Result<(), SessionError>,
+    result: Result<Vec<VaultPath>, SessionError>,
 }
 
 /// A change that has been checked.
@@ -313,7 +318,7 @@ impl Session {
         let (turn, write, step) = (turn.clone(), write.clone(), step.clone());
         let result = self.make_approved(&turn, &write, &step);
         if matches!(result, Err(SessionError::LeaseHeld { .. })) {
-            return result;
+            return result.map(drop);
         }
         if all {
             let active = self.agent_turn(&turn)?;
@@ -350,7 +355,7 @@ impl Session {
         found.ok_or_else(|| Refusal::NotWaiting(ticket).into())
     }
 
-    fn decide(&mut self, index: usize, result: Result<(), SessionError>) {
+    fn decide(&mut self, index: usize, result: Result<Vec<VaultPath>, SessionError>) {
         let now = (self.clock)().timestamp();
         let WaitingChange { ticket, turn, .. } = self.governor.changes.remove(index);
         let more = self.governor.changes.iter().any(|waiting| waiting.turn == turn);
@@ -370,7 +375,7 @@ impl Session {
     pub fn poll_write(&mut self, ticket: u64) -> Result<Wrote, SessionError> {
         self.tick()?;
         if let Some(index) = self.governor.decided.iter().position(|d| d.ticket == ticket) {
-            return self.governor.decided.remove(index).result.map(|()| Wrote::Done);
+            return self.governor.decided.remove(index).result.map(Wrote::Done);
         }
         self.waiting_change(ticket).map(|_| Wrote::Waiting(ticket))
     }
@@ -494,8 +499,7 @@ impl Session {
             self.history_version += 1;
             return Ok(Wrote::Waiting(ticket));
         }
-        self.make(index, write, prepared)?;
-        Ok(Wrote::Done)
+        Ok(Wrote::Done(self.make(index, write, prepared)?))
     }
 
     fn make_approved(
@@ -503,7 +507,7 @@ impl Session {
         turn: &str,
         write: &AgentWrite,
         step: &Change,
-    ) -> Result<(), SessionError> {
+    ) -> Result<Vec<VaultPath>, SessionError> {
         let index = self.agent_turn(turn)?;
         let prepared = self.prepare(index, write)?;
         // The user approved what they saw.
@@ -613,7 +617,7 @@ impl Session {
                 self.fold_edit(&mut after, path, &step, content.as_bytes());
                 step
             }
-            AgentWrite::Move { from, to } => {
+            AgentWrite::Move { from, to, .. } => {
                 // Moving a file back to where it was is fine.
                 let back = before.changes.iter().any(|change| {
                     change.path == from.as_str() && change.from.as_deref() == Some(to.as_str())
@@ -644,7 +648,37 @@ impl Session {
         Ok(Prepared { before, after, step, bytes })
     }
 
+    /// Makes a change that has been checked. Returns the notes whose links should have been updated
+    /// but were not.
     fn make(
+        &mut self,
+        index: usize,
+        write: &AgentWrite,
+        prepared: Prepared,
+    ) -> Result<Vec<VaultPath>, SessionError> {
+        self.make_one(index, write, prepared)?;
+        let mut skipped = Vec::new();
+        if let AgentWrite::Move { from, to, links } = write {
+            for edit in links {
+                let mut edit = edit.clone();
+                if edit.path == *from {
+                    edit.path.clone_from(to);
+                }
+                let path = edit.path.clone();
+                let edit = AgentWrite::Relink(edit);
+                // The move is done, so whatever goes wrong here must not seem to undo it.
+                let done = self
+                    .prepare(index, &edit)
+                    .and_then(|prepared| self.make_one(index, &edit, prepared));
+                if done.is_err() {
+                    skipped.push(path);
+                }
+            }
+        }
+        Ok(skipped)
+    }
+
+    fn make_one(
         &mut self,
         index: usize,
         write: &AgentWrite,
@@ -692,7 +726,7 @@ impl Session {
 
     /// Fails unless an agent may know of `path` at all. Hidden files can be programs' settings, and
     /// some of those make programs run.
-    fn check_note(&self, path: &VaultPath) -> Result<(), SessionError> {
+    pub fn check_note(&self, path: &VaultPath) -> Result<(), SessionError> {
         if !path.is_note() || path.is_hidden() {
             return Err(Refusal::NotNote(path.clone()).into());
         }
@@ -755,7 +789,7 @@ impl Session {
                 self.vault.replace(path, content.as_bytes(), *expected)?;
                 self.base.put(&self.vault, path, content.as_bytes());
             }
-            AgentWrite::Move { from, to } => {
+            AgentWrite::Move { from, to, .. } => {
                 self.vault.rename(from, to)?;
                 self.base.rename(from, to);
             }
@@ -838,11 +872,12 @@ impl Session {
 }
 
 impl AgentWrite {
-    fn paths(&self) -> Vec<&VaultPath> {
+    /// The notes that this changes, besides those with links to update.
+    pub fn paths(&self) -> Vec<&VaultPath> {
         match self {
             Self::Create { path, .. } | Self::Delete { path } => vec![path],
             Self::Edit(Edit { path, .. }) | Self::Relink(Edit { path, .. }) => vec![path],
-            Self::Move { from, to } => vec![from, to],
+            Self::Move { from, to, .. } => vec![from, to],
         }
     }
 }
@@ -929,7 +964,7 @@ mod tests {
     }
 
     fn rename(from: &str, to: &str) -> AgentWrite {
-        AgentWrite::Move { from: path(from), to: path(to) }
+        AgentWrite::Move { from: path(from), to: path(to), links: Vec::new() }
     }
 
     fn delete(name: &str) -> AgentWrite {
@@ -958,7 +993,7 @@ mod tests {
         }
 
         fn write(&mut self, turn: &str, write: &AgentWrite) {
-            assert_eq!(self.session.write_as(turn, write).unwrap(), Wrote::Done);
+            assert_eq!(self.session.write_as(turn, write).unwrap(), Wrote::Done(Vec::new()));
         }
 
         fn changes(&self, turn: &str) -> Vec<(Op, String)> {
@@ -1211,7 +1246,7 @@ mod tests {
         fn ask(&mut self, turn: &str, write: &AgentWrite) -> u64 {
             match self.session.write_as(turn, write).unwrap() {
                 Wrote::Waiting(ticket) => ticket,
-                Wrote::Done => panic!("done: {write:?}"),
+                Wrote::Done(_) => panic!("done: {write:?}"),
             }
         }
 
@@ -1263,7 +1298,7 @@ mod tests {
         assert_eq!(waiting, [ticket, delete_b]);
 
         f.session.approve(ticket, false).unwrap();
-        assert_eq!(f.poll(ticket), Ok(Wrote::Done));
+        assert_eq!(f.poll(ticket), Ok(Wrote::Done(Vec::new())));
         assert!(f.poll(ticket).is_err());
         assert_eq!(fs::read_to_string(f.dir.path().join("a.md")).unwrap(), "one\n3\n");
         f.session.deny(delete_b, "I need it").unwrap();
@@ -1296,9 +1331,27 @@ mod tests {
             f.write(&turn, &to(index));
         }
         f.ask(&turn, &to(FEW_MOVES));
-        // Updating links is part of a move that was approved or needed none.
-        let AgentWrite::Edit(relink) = edit("5.md", "x", "y") else { panic!() };
-        f.write(&turn, &AgentWrite::Relink(relink));
+    }
+
+    #[test]
+    fn a_move_updates_links_where_it_may() {
+        let mut f = Fixture::new();
+        for name in ["a.md", "b.md", "open.md"] {
+            f.session.create_note(&path(name), "x").unwrap();
+        }
+        f.session.open_note(&path("open.md")).unwrap();
+        let turn = f.start(gated("a", "**"));
+        let links = ["a.md", "b.md", "open.md"].map(|name| match edit(name, "x", "y") {
+            AgentWrite::Edit(edit) => edit,
+            _ => unreachable!(),
+        });
+        let (from, to) = (path("a.md"), path("c.md"));
+        let write = AgentWrite::Move { from, to, links: links.to_vec() };
+        let skipped = vec![path("open.md")];
+        assert_eq!(f.session.write_as(&turn, &write).unwrap(), Wrote::Done(skipped));
+        for (name, text) in [("c.md", "y"), ("b.md", "y"), ("open.md", "x")] {
+            assert_eq!(fs::read_to_string(f.dir.path().join(name)).unwrap(), text);
+        }
     }
 
     #[test]

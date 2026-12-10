@@ -238,7 +238,10 @@ mod tests {
             expected: ContentHash::of(b"1\n2\n"),
             content: "1\nnew\n2\n".into(),
         };
-        assert_eq!(session.write_as(&turn, &AgentWrite::Edit(edit)).unwrap(), crate::Wrote::Done);
+        assert_eq!(
+            session.write_as(&turn, &AgentWrite::Edit(edit)).unwrap(),
+            crate::Wrote::Done(Vec::new())
+        );
         assert_eq!(session.unreviewed_turns().unwrap().len(), 0);
         let memo = Memo { body: "Done".into(), ..Memo::default() };
         session.complete_turn(&turn, &memo).unwrap();

@@ -115,6 +115,7 @@ struct Journal {
     previous: Option<TurnRecord>,
 }
 
+const AGENTS: &str = "agents.json";
 const DRAFTS: &str = "drafts.json";
 const JOURNAL: &str = "journal.json";
 /// What an agent is doing at this moment. Its turn can be open at the same time as the human's.
@@ -285,6 +286,15 @@ impl Session {
         self.changed.insert(path.clone());
         self.editing = Some(HumanTurn { path: path.clone(), record, original, last_edit: now });
         Ok(hash)
+    }
+
+    /// Saves which agents may use the vault, and how.
+    pub fn save_agents(&mut self, json: &[u8]) -> Result<(), SessionError> {
+        Ok(self.vault.write_state(AGENTS, json)?)
+    }
+
+    pub fn agents(&self) -> Result<Option<Vec<u8>>, SessionError> {
+        Ok(self.vault.read_state(AGENTS)?)
     }
 
     /// Keeps text that cannot be saved to its note yet, so that it outlives this process.

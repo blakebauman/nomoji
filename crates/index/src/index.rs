@@ -117,10 +117,22 @@ impl Index {
         String::from_utf8(self.vault.read(path).ok()?).ok()
     }
 
+    /// Every note.
+    pub fn notes(&self) -> impl Iterator<Item = &VaultPath> {
+        self.notes.keys()
+    }
+
     /// Every tag, with how many notes have it.
     pub fn tags(&self) -> Vec<(String, usize)> {
+        self.tags_within(&|_| true)
+    }
+
+    /// The tags of the notes that `include` picks, with how many of those have each.
+    pub fn tags_within(&self, include: &dyn Fn(&VaultPath) -> bool) -> Vec<(String, usize)> {
         let mut found: BTreeMap<String, (&str, usize)> = BTreeMap::new();
-        for tag in self.notes.values().flat_map(|note| &note.tags) {
+        for tag in
+            self.notes.iter().filter(|(path, _)| include(path)).flat_map(|(_, note)| &note.tags)
+        {
             let (spelling, count) = found.entry(tag.to_lowercase()).or_insert((tag, 0));
             // Not whichever comes first, which would change from one run to the next.
             *spelling = (*spelling).min(tag);
