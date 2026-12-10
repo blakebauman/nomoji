@@ -104,7 +104,7 @@
   <Welcome {workspace} />
 {/if}
 
-<p class="announce" role="status">
+<p class="announce" aria-live="polite">
   {workspace.agents.approvals.length ? `${workspace.agents.approvals.length} waiting for your approval` : ""}
 </p>
 
