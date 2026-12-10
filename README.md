@@ -4,6 +4,7 @@ A local-first markdown knowledge base where people and AI agents work in the sam
 
 - [Use agents](docs/agents.md)
 - [Security](docs/security.md)
+- [Releasing](docs/releasing.md)
 
 ## Develop
 

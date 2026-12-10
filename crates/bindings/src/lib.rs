@@ -586,7 +586,10 @@ mod tests {
     #[test]
     fn reports_the_workspace_version() {
         let info = AppInfo::current();
-        assert_eq!((info.name.as_str(), info.version.as_str()), ("NOMOJI", "0.0.0"));
+        assert_eq!(
+            (info.name.as_str(), info.version.as_str()),
+            ("NOMOJI", env!("CARGO_PKG_VERSION"))
+        );
     }
 
     #[test]
