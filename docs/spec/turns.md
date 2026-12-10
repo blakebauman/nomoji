@@ -65,6 +65,10 @@ Turn ids sort in the order the turns began, even if the clock goes back.
 
 Files that are only in cloud storage are not read, so they have no history until something downloads them. Moving one downloads it. Deleting one that was never read leaves no record.
 
+## Drafts
+
+Text that cannot be saved to its note yet, because of a conflict or a failed save, is kept in `.nomoji/drafts.json` as an object from note path to text. It is removed once the text is saved or discarded. A draft is not a change, so it has no record.
+
 ## Memo
 
 Markdown with YAML frontmatter. Required for agent turns, optional for human turns.

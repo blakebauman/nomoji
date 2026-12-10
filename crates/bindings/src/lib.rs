@@ -50,6 +50,13 @@ impl From<Note> for NoteContent {
     }
 }
 
+/// Text that could not be saved to its note.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct Draft {
+    pub path: String,
+    pub content: String,
+}
+
 /// Why a command failed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct IpcError {

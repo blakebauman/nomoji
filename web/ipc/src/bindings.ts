@@ -29,6 +29,10 @@ export const commands = {
 	 */
 	saveNote: (path: string, content: string, expected: string, options?: InvokeOptions) => typedError<string, IpcError>(__TAURI_INVOKE("save_note", { path, content, expected }, options)),
 	closeNote: (path: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("close_note", { path }, options)),
+	/**  Keeps text that cannot be saved to its note yet, so that it outlives the app. */
+	saveDraft: (path: string, content: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("save_draft", { path, content }, options)),
+	removeDraft: (path: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("remove_draft", { path }, options)),
+	drafts: (options?: InvokeOptions) => typedError<Draft[], IpcError>(__TAURI_INVOKE("drafts", undefined, options)),
 	createNote: (path: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("create_note", { path }, options)),
 	createFolder: (path: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("create_folder", { path }, options)),
 	moveEntry: (from: string, to: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("move_entry", { from, to }, options)),
@@ -46,6 +50,12 @@ export const events = {
 export type AppInfo = {
 	name: string,
 	version: string,
+};
+
+/**  Text that could not be saved to its note. */
+export type Draft = {
+	path: string,
+	content: string,
 };
 
 export type EntryInfo = {

@@ -45,7 +45,9 @@ export class Workspace {
         if (this.opening) this.opening = { ...this.opening, progress: payload };
       }),
       getCurrentWindow().onCloseRequested(async (event) => {
-        if ((await this.saveAll()) || this.#closeAnyway) return;
+        await this.saveAll();
+        // Text kept as a draft comes back with the vault.
+        if (this.tabs.every((tab) => tab.safe) || this.#closeAnyway) return;
         event.preventDefault();
         this.#closeAnyway = true;
         this.error = "Some changes couldn't be saved. Close again to discard them.";
@@ -135,7 +137,28 @@ export class Workspace {
   async #show(vault: VaultInfo) {
     this.#clear(vault);
     await this.refresh();
+    await this.#restoreDrafts();
     await this.#listRecent();
+  }
+
+  async #restoreDrafts() {
+    for (const { path, content } of (await this.#run(commands.drafts())) ?? []) {
+      const note = await commands.openNote(path);
+      if (note.status === "error" && note.error.kind !== "notFound") {
+        this.error = `${basename(path)} has unsaved changes, but couldn't be opened: ${note.error.message}`;
+      } else if (note.status === "ok" && note.data.content === content) {
+        await this.#run(commands.removeDraft(path));
+      } else {
+        const onDisk = note.status === "ok" ? note.data : null;
+        this.#addTab(Buffer.restore(commands, path, content, onDisk));
+        this.activePath ??= path;
+      }
+    }
+  }
+
+  #addTab(tab: Buffer) {
+    tab.onGone = () => this.#removeTabs((other) => other === tab);
+    this.tabs.push(tab);
   }
 
   #clear(vault: VaultInfo | null) {
@@ -178,9 +201,7 @@ export class Workspace {
       if (!note) return;
       // A second click may have opened it meanwhile.
       if (!this.tabs.some((tab) => tab.path === path)) {
-        const tab = new Buffer(commands, path, note);
-        tab.onGone = () => this.#removeTabs((other) => other === tab);
-        this.tabs.push(tab);
+        this.#addTab(new Buffer(commands, path, note));
       }
     }
     this.activePath = path;

@@ -39,11 +39,23 @@
   {#if buffer.conflict !== null}
     <div class="banner" role="alert">
       {#if buffer.conflict === "deleted"}
-        <p>Another program deleted this note while you were editing it.</p>
+        <p>
+          {#if buffer.restored}
+            NOMOJI closed with unsaved changes to this note, which is no longer on disk.
+          {:else}
+            Another program deleted this note while you were editing it.
+          {/if}
+        </p>
         <button onclick={() => buffer.keepMine()}>Keep my version</button>
         <button onclick={() => buffer.useDisk()}>Discard my version</button>
       {:else}
-        <p>Another program changed this note while you were editing it.</p>
+        <p>
+          {#if buffer.restored}
+            NOMOJI closed with unsaved changes to this note.
+          {:else}
+            Another program changed this note while you were editing it.
+          {/if}
+        </p>
         <button onclick={() => buffer.keepMine()}>Keep my version</button>
         <button onclick={() => buffer.useDisk()}>Use the version on disk</button>
       {/if}

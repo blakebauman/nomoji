@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use nomoji_bindings::{AppInfo, EntryInfo, IpcError, NoteContent, VaultInfo};
+use nomoji_bindings::{AppInfo, Draft, EntryInfo, IpcError, NoteContent, VaultInfo};
 use nomoji_vault::{ContentHash, VaultPath};
 use tauri::State;
 
@@ -112,6 +112,32 @@ pub fn save_note(
 pub fn close_note(workspace: State<'_, Workspace>, path: String) -> Result<(), IpcError> {
     let path = VaultPath::new(&path)?;
     workspace.with(|session| session.close_note(&path))
+}
+
+/// Keeps text that cannot be saved to its note yet, so that it outlives the app.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn save_draft(
+    workspace: State<'_, Workspace>,
+    path: String,
+    content: String,
+) -> Result<(), IpcError> {
+    let path = VaultPath::new(&path)?;
+    workspace.with(|session| session.save_draft(&path, &content))
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn remove_draft(workspace: State<'_, Workspace>, path: String) -> Result<(), IpcError> {
+    let path = VaultPath::new(&path)?;
+    workspace.with(|session| session.remove_draft(&path))
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn drafts(workspace: State<'_, Workspace>) -> Result<Vec<Draft>, IpcError> {
+    let drafts = workspace.with(|session| session.drafts())?;
+    Ok(drafts.into_iter().map(|(path, content)| Draft { path, content }).collect())
 }
 
 #[tauri::command(async)]

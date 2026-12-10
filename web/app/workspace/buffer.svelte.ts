@@ -1,7 +1,10 @@
 import type { commands, NoteContent } from "@nomoji/ipc";
 
 /** The parts of the core a buffer uses. */
-export type Disk = Pick<typeof commands, "openNote" | "saveNote" | "closeNote" | "createNote">;
+export type Disk = Pick<
+  typeof commands,
+  "openNote" | "saveNote" | "closeNote" | "createNote" | "saveDraft" | "removeDraft"
+>;
 
 /** What another program did to a note that has unsaved edits. */
 export type Conflict = NoteContent | "deleted";
@@ -19,6 +22,8 @@ export class Buffer {
   readonly id = nextId++;
   path = $state("");
   conflict = $state.raw<Conflict | null>(null);
+  /** Whether the conflict is from before the app last closed. */
+  restored = $state(false);
   /** Why the last save failed. */
   error = $state<string | null>(null);
   text: string;
@@ -33,6 +38,8 @@ export class Buffer {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #unsavedSince: number | null = null;
   #held = false;
+  /** The text kept as a draft. */
+  #draft: string | null = null;
   #queue: Promise<unknown> = Promise.resolve();
 
   constructor(disk: Disk, path: string, note: NoteContent) {
@@ -40,6 +47,23 @@ export class Buffer {
     this.path = path;
     this.text = this.#saved = note.content;
     this.#hash = note.hash;
+  }
+
+  /** A note whose text was kept as a draft. `note` is what is on disk: `null` if it is gone. */
+  static restore(disk: Disk, path: string, text: string, note: NoteContent | null): Buffer {
+    const buffer = new Buffer(disk, path, { content: note?.content ?? "", hash: "" });
+    // Without a hash, nothing on disk looks like what this text was based on.
+    buffer.text = text;
+    // Not chained: in development, Svelte 5.60 would set a public `draft` instead.
+    buffer.#draft = text;
+    buffer.conflict = note ?? "deleted";
+    buffer.restored = true;
+    return buffer;
+  }
+
+  /** Whether closing the app now would lose nothing. */
+  get safe() {
+    return !this.dirty || this.#draft === this.text;
   }
 
   get dirty() {
@@ -115,6 +139,7 @@ export class Buffer {
       if (theirs === null) return;
       if (theirs === "deleted") {
         this.text = this.#saved;
+        this.conflict = null;
         this.onGone();
         return;
       }
@@ -180,6 +205,23 @@ export class Buffer {
     }
   }
 
+  /** Keeps a draft of text that cannot be saved, until it can. */
+  async #updateDraft() {
+    if (this.conflict === null) this.restored = false;
+    const { text } = this;
+    if (this.dirty) {
+      const stuck = this.conflict !== null || this.error !== null;
+      if (!stuck || this.#draft === text) return;
+      const result = await this.#disk.saveDraft(this.path, text);
+      if (result.status === "ok") this.#draft = text;
+      else this.error = result.error.message;
+    } else if (this.#draft !== null && this.conflict === null) {
+      const result = await this.#disk.removeDraft(this.path);
+      if (result.status === "ok") this.#draft = null;
+      else this.error = result.error.message;
+    }
+  }
+
   /** The note on disk: `null` if it is gone, `undefined` if it could not be read. */
   async #open(): Promise<NoteContent | null | undefined> {
     const result = await this.#disk.openNote(this.path);
@@ -199,9 +241,14 @@ export class Buffer {
 
   /** Runs `action` after any earlier one has finished. */
   #inOrder(action: () => Promise<void>): Promise<void> {
-    const run = this.#queue.then(action).catch((error) => {
+    const failed = (error: unknown) => {
       this.error = error instanceof Error ? error.message : String(error);
-    });
+    };
+    const run = this.#queue
+      .then(action)
+      .catch(failed)
+      .then(() => this.#updateDraft())
+      .catch(failed);
     this.#queue = run;
     return run;
   }

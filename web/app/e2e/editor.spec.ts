@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { editor, expect, open, row, tab, test } from "./app";
 
 test("edits are saved as one turn", async ({ page, vault }) => {
@@ -92,17 +92,36 @@ test.describe("when another program changes a note with unsaved edits", () => {
     ]);
   });
 
-  test("the tab and the window stay open until it is settled", async ({ page }) => {
+  test("the tab stays open until it is settled", async ({ page }) => {
     await page.keyboard.press("ControlOrMeta+w");
     await expect(tab(page, "a")).toBeVisible();
-    const requestClose = () =>
-      page.evaluate(() => Reflect.get(window, "__coreEvent")("tauri://close-requested", null));
-    const closed = () => page.evaluate(() => Reflect.get(window, "__closed") === true);
-    await requestClose();
-    await expect(page.getByText("Close again to discard them")).toBeVisible();
-    expect(await closed()).toBe(false);
-    await requestClose();
-    await expect.poll(closed).toBe(true);
+  });
+
+  test("closing the app keeps mine and asks again next time", async ({ page, vault }) => {
+    await page.keyboard.type(", continued");
+    await page.evaluate(() => Reflect.get(window, "__coreEvent")("tauri://close-requested", null));
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, "__closed"))).toBe(true);
+    await page.reload();
+    await expect(page.getByRole("alert")).toContainText("NOMOJI closed with unsaved changes");
+    await expect(editor(page)).toHaveText("base mine, continued");
+    expect(await readFile(vault.file("a.md"), "utf8")).toBe("theirs");
+    await page.getByRole("button", { name: "Keep my version" }).click();
+    await expect.poll(() => readFile(vault.file("a.md"), "utf8")).toBe("base mine, continued");
+    await expect
+      .poll(() => stat(vault.file(".nomoji/drafts.json")).catch(() => "gone"))
+      .toBe("gone");
+  });
+
+  test("a crash keeps mine, even if the note is then deleted", async ({ page, vault }) => {
+    await expect
+      .poll(() => readFile(vault.file(".nomoji/drafts.json"), "utf8").catch(() => ""))
+      .toContain("base mine");
+    await page.goto("about:blank");
+    await rm(vault.file("a.md"));
+    await page.goto("/");
+    await expect(page.getByRole("alert")).toContainText("no longer on disk");
+    await page.getByRole("button", { name: "Keep my version" }).click();
+    await expect.poll(() => readFile(vault.file("a.md"), "utf8").catch(() => "")).toBe("base mine");
   });
 });
 

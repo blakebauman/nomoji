@@ -7,6 +7,7 @@ class FakeDisk implements Disk {
   saves: string[] = [];
   closed = 0;
   failure: string | null = null;
+  draft: string | null = null;
 
   #error(kind: "stale" | "notFound" | "other", message = kind) {
     return { status: "error" as const, error: { kind, message } };
@@ -27,6 +28,16 @@ class FakeDisk implements Disk {
 
   closeNote: Disk["closeNote"] = async () => {
     this.closed++;
+    return { status: "ok", data: null };
+  };
+
+  saveDraft: Disk["saveDraft"] = async (_path, text) => {
+    this.draft = text;
+    return { status: "ok", data: null };
+  };
+
+  removeDraft: Disk["removeDraft"] = async () => {
+    this.draft = null;
     return { status: "ok", data: null };
   };
 
@@ -187,4 +198,70 @@ test("nothing is saved while the note is moving", async () => {
   buffer.release();
   await vi.advanceTimersByTimeAsync(1000);
   expect(disk.saves).toEqual(["two", "three"]);
+});
+
+test.each([
+  ["keepMine", "mine, continued"],
+  ["useDisk", "theirs"],
+] as const)("a conflict keeps a draft until %s settles it", async (settle, result) => {
+  buffer.edit("mine");
+  expect(buffer.safe).toBe(false);
+  disk.content = "theirs";
+  await buffer.diskChanged();
+  expect(disk.draft).toBe("mine");
+  expect(buffer.safe).toBe(true);
+  buffer.edit("mine, continued");
+  expect(buffer.safe).toBe(false);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(disk.draft).toBe("mine, continued");
+  await buffer[settle]();
+  expect(disk.draft).toBeNull();
+  expect(disk.content).toBe(result);
+});
+
+test("ordinary saves keep no draft, and a failed one does until it works", async () => {
+  const saveDraft = vi.spyOn(disk, "saveDraft");
+  buffer.edit("two");
+  await buffer.flush();
+  expect(saveDraft).not.toHaveBeenCalled();
+  disk.failure = "disk full";
+  buffer.edit("three");
+  await buffer.flush();
+  expect(disk.draft).toBe("three");
+  disk.failure = null;
+  await buffer.flush();
+  expect(disk.draft).toBeNull();
+});
+
+test.each([
+  ["theirs", "keepMine", "mine"],
+  ["theirs", "useDisk", "theirs"],
+  [null, "keepMine", "mine"],
+  [null, "useDisk", null],
+] as const)(
+  "a draft comes back as a conflict with %j, settled by %s",
+  async (on, settle, result) => {
+    disk.content = on;
+    disk.draft = "mine";
+    const note = on === null ? null : { content: on, hash: on };
+    buffer = Buffer.restore(disk, "a.md", "mine", note);
+    expect(buffer.restored).toBe(true);
+    // Nothing happens until it is settled.
+    await buffer.diskChanged();
+    expect(buffer.conflict).not.toBeNull();
+    expect(disk.content).toBe(on);
+    expect(disk.draft).toBe("mine");
+    await buffer[settle]();
+    expect(disk.content).toBe(result);
+    expect(disk.draft).toBeNull();
+  },
+);
+
+test("a draft that comes back goes once settled, with nothing else happening", async () => {
+  disk.content = "theirs";
+  disk.draft = "mine";
+  buffer = Buffer.restore(disk, "a.md", "mine", { content: "theirs", hash: "theirs" });
+  expect(buffer.safe).toBe(true);
+  await buffer.keepMine();
+  expect(disk.draft).toBeNull();
 });

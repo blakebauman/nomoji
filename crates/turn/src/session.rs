@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io;
 use std::path::Path;
@@ -28,6 +28,8 @@ pub enum SessionError {
     NotText(VaultPath),
     #[error("could not write the change record")]
     Record(#[from] serde_json::Error),
+    #[error("could not read the unsaved changes in .nomoji/{DRAFTS}")]
+    Drafts(#[source] serde_json::Error),
     #[error(transparent)]
     Transition(#[from] InvalidTransition),
     #[error(transparent)]
@@ -77,6 +79,7 @@ struct Journal {
     previous: Option<TurnRecord>,
 }
 
+const DRAFTS: &str = "drafts.json";
 const JOURNAL: &str = "journal.json";
 
 /// A human's turn on one note.
@@ -221,6 +224,37 @@ impl Session {
         self.base.put(&self.vault, path, after);
         self.editing = Some(HumanTurn { path: path.clone(), record, original, last_edit: now });
         Ok(hash)
+    }
+
+    /// Keeps text that cannot be saved to its note yet, so that it outlives this process.
+    pub fn save_draft(&mut self, path: &VaultPath, content: &str) -> Result<(), SessionError> {
+        let mut drafts = self.drafts()?;
+        drafts.insert(path.as_str().to_owned(), content.to_owned());
+        self.write_drafts(&drafts)
+    }
+
+    pub fn remove_draft(&mut self, path: &VaultPath) -> Result<(), SessionError> {
+        let mut drafts = self.drafts()?;
+        if drafts.remove(path.as_str()).is_none() {
+            return Ok(());
+        }
+        self.write_drafts(&drafts)
+    }
+
+    /// Text kept by [`Self::save_draft`], by path.
+    pub fn drafts(&self) -> Result<BTreeMap<String, String>, SessionError> {
+        match self.vault.read_state(DRAFTS)? {
+            Some(json) => serde_json::from_slice(&json).map_err(SessionError::Drafts),
+            None => Ok(BTreeMap::new()),
+        }
+    }
+
+    fn write_drafts(&self, drafts: &BTreeMap<String, String>) -> Result<(), SessionError> {
+        if drafts.is_empty() {
+            return Ok(self.vault.remove_state(DRAFTS)?);
+        }
+        let json = serde_json::to_vec(drafts).map_err(SessionError::Drafts)?;
+        Ok(self.vault.write_state(DRAFTS, &json)?)
     }
 
     /// Ends the human's turn if they have stopped typing. Call this regularly.
@@ -873,6 +907,35 @@ mod tests {
         f.session.create_note(&path("b.md"), "").unwrap();
         assert_eq!(f.session.sync().unwrap(), [path("a.md")]);
         assert_eq!(f.session.sync().unwrap(), []);
+    }
+
+    #[test]
+    fn drafts_outlive_a_crash_until_removed() {
+        let mut f = Fixture::new();
+        f.session.save_draft(&path("a.md"), "one").unwrap();
+        f.session.save_draft(&path("a.md"), "two").unwrap();
+        f.session.save_draft(&path("gone/b.md"), "b").unwrap();
+        f.crash();
+        let expected = [("a.md", "two"), ("gone/b.md", "b")];
+        let expected = expected.map(|(path, text)| (path.to_owned(), text.to_owned()));
+        assert_eq!(f.session.drafts().unwrap(), BTreeMap::from(expected));
+
+        f.session.remove_draft(&path("a.md")).unwrap();
+        f.session.remove_draft(&path("a.md")).unwrap();
+        f.session.remove_draft(&path("gone/b.md")).unwrap();
+        assert!(f.session.drafts().unwrap().is_empty());
+        assert!(!f.dir.path().join(".nomoji/drafts.json").exists());
+        // Keeping a draft changes no note.
+        assert!(f.all_records().is_empty());
+    }
+
+    #[test]
+    fn unreadable_drafts_are_never_overwritten() {
+        let mut f = Fixture::new();
+        f.write(".nomoji/drafts.json", "{damaged");
+        assert!(matches!(f.session.drafts(), Err(SessionError::Drafts(_))));
+        assert!(f.session.save_draft(&path("a.md"), "a").is_err());
+        assert_eq!(f.read(".nomoji/drafts.json"), "{damaged");
     }
 
     #[test]
