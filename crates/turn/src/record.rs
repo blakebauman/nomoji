@@ -14,6 +14,8 @@ use crate::{Actor, TurnState};
 /// The version of the format this build reads and writes.
 pub const FORMAT: u32 = 1;
 
+pub(crate) const EXTENSION: &str = ".changes.json";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TurnRecord {
     pub format: u32,
@@ -23,6 +25,18 @@ pub struct TurnRecord {
     pub state: TurnState,
     pub started: String,
     pub completed: Option<String>,
+    /// The turn that this one undoes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reverts: Option<String>,
+    /// What an agent was asked to do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<String>,
+    /// The turn that the user replied to with this intent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replies_to: Option<String>,
+    /// Why it was abandoned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     pub changes: Vec<Change>,
 }
 
@@ -76,6 +90,10 @@ impl TurnRecord {
             state: TurnState::Active,
             started: format_time(now),
             completed: None,
+            reverts: None,
+            intent: None,
+            replies_to: None,
+            reason: None,
             changes: Vec::new(),
         }
     }
@@ -99,14 +117,22 @@ impl TurnRecord {
 
     /// Where the record is stored within `.nomoji/`.
     pub(crate) fn file_name(&self) -> String {
-        let month = Ulid::from_string(&self.turn)
+        Self::file_name_of(&self.turn)
+    }
+
+    pub(crate) fn memo_name(&self) -> String {
+        Self::file_name_of(&self.turn).replace(EXTENSION, ".md")
+    }
+
+    pub(crate) fn file_name_of(turn: &str) -> String {
+        let month = Ulid::from_string(turn)
             .ok()
             .and_then(|id| i64::try_from(id.timestamp_ms()).ok())
             .and_then(|ms| Timestamp::from_millisecond(ms).ok())
             .unwrap_or_default()
             .to_zoned_datetime(TimeZone::UTC)
             .strftime("%Y/%m");
-        format!("turns/{month}/{}.changes.json", self.turn)
+        format!("turns/{month}/{turn}{EXTENSION}")
     }
 
     /// Replaces any change to the same path.

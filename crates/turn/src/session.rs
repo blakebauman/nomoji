@@ -10,8 +10,9 @@ use thiserror::Error;
 use ulid::Ulid;
 
 use crate::base::Base;
-use crate::record::{FileVersion, format_time};
-use crate::{Actor, Change, InvalidTransition, TurnRecord, TurnState};
+use crate::governor::Governor;
+use crate::record::{FileVersion, RecordError, format_time};
+use crate::{Actor, Change, InvalidTransition, Refusal, TurnRecord, TurnState};
 
 /// How long after the last edit a human turn ends.
 pub const IDLE_TIMEOUT: SignedDuration = SignedDuration::from_mins(2);
@@ -28,8 +29,18 @@ pub enum SessionError {
     NotText(VaultPath),
     #[error("could not write the change record")]
     Record(#[from] serde_json::Error),
+    #[error("there is no turn {0}")]
+    NoSuchTurn(String),
+    #[error("this turn has not finished, or has already been reverted")]
+    NotRevertible(String),
+    #[error("{0} has changed since, so you need to choose what it should hold")]
+    Unresolved(VaultPath),
+    #[error("could not read the change record")]
+    Unreadable(#[from] RecordError),
     #[error("could not read the unsaved changes in .nomoji/{DRAFTS}")]
     Drafts(#[source] serde_json::Error),
+    #[error(transparent)]
+    Refused(#[from] Refusal),
     #[error(transparent)]
     Transition(#[from] InvalidTransition),
     #[error(transparent)]
@@ -58,20 +69,23 @@ type Clock = Box<dyn Fn() -> ZonedDateTime + Send>;
 
 /// An open vault: the only way to change its files.
 pub struct Session {
-    vault: Vault,
-    human: Actor,
-    clock: Clock,
-    leases: HashMap<String, Actor>,
+    pub(crate) vault: Vault,
+    pub(crate) human: Actor,
+    pub(crate) clock: Clock,
+    pub(crate) governor: Governor,
+    pub(crate) leases: HashMap<String, Actor>,
     editing: Option<HumanTurn>,
-    base: Base,
+    pub(crate) base: Base,
     /// Outside changes not yet returned by `sync`.
     unreported: BTreeSet<VaultPath>,
     /// Every change not yet returned by `take_changed`.
-    changed: BTreeSet<VaultPath>,
-    trash: Trash,
+    pub(crate) changed: BTreeSet<VaultPath>,
+    pub(crate) trash: Trash,
+    /// Every turn, without diffs, once something has asked for them.
+    pub(crate) history: Option<BTreeMap<String, TurnRecord>>,
     _lock: File,
     #[cfg(test)]
-    writes_before_crash: Option<usize>,
+    pub(crate) writes_before_crash: Option<usize>,
 }
 
 /// New text for a note.
@@ -94,6 +108,16 @@ struct Journal {
 
 const DRAFTS: &str = "drafts.json";
 const JOURNAL: &str = "journal.json";
+/// What an agent is doing at this moment. Its turn can be open at the same time as the human's.
+const AGENT_JOURNAL: &str = "agent-journal.json";
+
+#[derive(Serialize, Deserialize)]
+struct Step {
+    /// The agent's turn with the step, and without.
+    with: TurnRecord,
+    without: TurnRecord,
+    change: Change,
+}
 
 /// A human's turn on one note.
 struct HumanTurn {
@@ -152,11 +176,15 @@ impl Session {
             unreported: BTreeSet::new(),
             changed: BTreeSet::new(),
             trash,
+            history: None,
+            governor: Governor::default(),
             _lock: lock,
             #[cfg(test)]
             writes_before_crash: None,
         };
         session.recover()?;
+        session.recover_step()?;
+        session.end_left_over_turns()?;
         session.record_outside_with(on_progress)?;
         // Whoever opened the vault has yet to read it.
         session.unreported.clear();
@@ -226,7 +254,10 @@ impl Session {
         let previous = self.editing.as_ref().map(|turn| turn.record.clone());
         let (mut record, original) = match &self.editing {
             Some(turn) => (turn.record.clone(), turn.original.clone()),
-            None => (self.start_turn(self.human.clone()), before),
+            None => {
+                self.keep(&before)?;
+                (self.start_turn(self.human.clone()), before)
+            }
         };
         record.set_change(Change::modified(path, &original, after));
         self.begin(&record, previous.as_ref())?;
@@ -344,6 +375,7 @@ impl Session {
             if ContentHash::of(&before) != *expected {
                 return Err(VaultError::Stale(path.clone()).into());
             }
+            self.keep(&before)?;
             let change = match moved(path) {
                 Some(target) => {
                     Change::renamed_and_modified(path, &target, &before, content.as_bytes())
@@ -371,9 +403,7 @@ impl Session {
         }
         for (source, target) in &moves {
             self.base.rename(source, target);
-            if let Some(holder) = self.leases.remove(&lease_key(source)) {
-                self.leases.insert(lease_key(target), holder);
-            }
+            self.move_lease(source, target);
         }
         self.changed.extend(moves.into_iter().flat_map(|(source, target)| [source, target]));
 
@@ -407,7 +437,7 @@ impl Session {
     }
 
     /// Where tests stop, as a crash would.
-    fn before_write(&mut self) {
+    pub(crate) fn before_write(&mut self) {
         #[cfg(test)]
         if let Some(left) = &mut self.writes_before_crash {
             assert!(*left > 0, "crashed on purpose");
@@ -421,6 +451,12 @@ impl Session {
         // End the turn first, so that the deletion starts from its result.
         self.end_turn()?;
         let files = self.writable_files(path)?;
+        for file in &files {
+            // Reading one that is only in cloud storage would download it.
+            if self.vault.find(file).is_some_and(|entry| !entry.online_only) {
+                self.keep(&self.vault.read(file)?)?;
+            }
+        }
         let changes = files.iter().filter_map(|file| self.base.deletion(&self.vault, file));
         let (changes, trash) = (changes.collect(), self.trash);
         self.single_turn(changes, |vault, base| {
@@ -429,14 +465,14 @@ impl Session {
             Ok(())
         })?;
         for file in files {
-            self.leases.remove(&lease_key(&file));
+            self.drop_lease(&file);
             self.changed.insert(file);
         }
         Ok(())
     }
 
     /// The files at or under `path`, if no other actor is editing any of them.
-    fn writable_files(&self, path: &VaultPath) -> Result<Vec<VaultPath>, SessionError> {
+    pub(crate) fn writable_files(&self, path: &VaultPath) -> Result<Vec<VaultPath>, SessionError> {
         let mut files = Vec::new();
         for entry in self.vault.scan()?.entries {
             if entry.kind != EntryKind::File || within(path, &entry.path).is_none() {
@@ -449,12 +485,28 @@ impl Session {
     }
 
     /// Fails if another actor is editing `path`.
-    fn check_writable(&self, path: &VaultPath) -> Result<(), SessionError> {
+    pub(crate) fn check_writable(&self, path: &VaultPath) -> Result<(), SessionError> {
         match self.lease_holder(path) {
             Some(holder) if *holder != self.human => {
                 Err(SessionError::LeaseHeld { path: path.clone(), holder: holder.clone() })
             }
             _ => Ok(()),
+        }
+    }
+
+    /// The id of the human's turn, if there is one.
+    pub(crate) fn editing_turn(&self) -> Option<&str> {
+        self.editing.as_ref().map(|turn| turn.record.turn.as_str())
+    }
+
+    /// Takes the lease on a file that has gone from whoever holds it.
+    pub(crate) fn drop_lease(&mut self, path: &VaultPath) {
+        self.leases.remove(&lease_key(path));
+    }
+
+    pub(crate) fn move_lease(&mut self, from: &VaultPath, to: &VaultPath) {
+        if let Some(holder) = self.leases.remove(&lease_key(from)) {
+            self.leases.insert(lease_key(to), holder);
         }
     }
 
@@ -503,7 +555,7 @@ impl Session {
         self.complete(&mut record)
     }
 
-    fn start_turn(&mut self, actor: Actor) -> TurnRecord {
+    pub(crate) fn start_turn(&mut self, actor: Actor) -> TurnRecord {
         let last = self.base.last_turn.as_deref().and_then(|id| Ulid::from_string(id).ok());
         let record = TurnRecord::start(actor, &(self.clock)(), last);
         self.base.last_turn = Some(record.turn.clone());
@@ -511,8 +563,8 @@ impl Session {
     }
 
     /// Records an intended change. Call this before making it.
-    fn begin(
-        &self,
+    pub(crate) fn begin(
+        &mut self,
         record: &TurnRecord,
         previous: Option<&TurnRecord>,
     ) -> Result<(), SessionError> {
@@ -521,7 +573,7 @@ impl Session {
         self.store(record)
     }
 
-    fn complete(&mut self, record: &mut TurnRecord) -> Result<(), SessionError> {
+    pub(crate) fn complete(&mut self, record: &mut TurnRecord) -> Result<(), SessionError> {
         record.state = record.state.transition(TurnState::Completed)?;
         record.completed = Some(format_time(&(self.clock)()));
         self.store(record)?;
@@ -530,14 +582,52 @@ impl Session {
         Ok(self.vault.remove_state(JOURNAL)?)
     }
 
-    fn discard(&mut self, record: &TurnRecord) -> Result<(), SessionError> {
+    pub(crate) fn discard(&mut self, record: &TurnRecord) -> Result<(), SessionError> {
         self.vault.remove_state(&record.file_name())?;
+        self.forget(&record.turn);
         self.base.save(&self.vault)?;
         Ok(self.vault.remove_state(JOURNAL)?)
     }
 
-    fn store(&self, record: &TurnRecord) -> Result<(), SessionError> {
-        Ok(self.vault.write_state(&record.file_name(), &record.to_json()?)?)
+    pub(crate) fn store(&mut self, record: &TurnRecord) -> Result<(), SessionError> {
+        self.vault.write_state(&record.file_name(), &record.to_json()?)?;
+        self.remember(record);
+        Ok(())
+    }
+
+    /// Records one change that an agent is about to make.
+    pub(crate) fn begin_step(
+        &mut self,
+        with: &TurnRecord,
+        without: &TurnRecord,
+        change: &Change,
+    ) -> Result<(), SessionError> {
+        let step = Step { with: with.clone(), without: without.clone(), change: change.clone() };
+        self.vault.write_state(AGENT_JOURNAL, &serde_json::to_vec(&step)?)?;
+        self.store(with)
+    }
+
+    pub(crate) fn end_step(&mut self) -> Result<(), SessionError> {
+        self.base.save(&self.vault)?;
+        Ok(self.vault.remove_state(AGENT_JOURNAL)?)
+    }
+
+    /// As `recover`, for an agent.
+    fn recover_step(&mut self) -> Result<(), SessionError> {
+        let Some(json) = self.vault.read_state(AGENT_JOURNAL)? else { return Ok(()) };
+        if let Ok(Step { with, without, change }) = serde_json::from_slice(&json) {
+            self.base.last_turn = self.base.last_turn.take().max(Some(with.turn.clone()));
+            let accepted = self.base.accepted(&self.vault, &change);
+            if self.settle(&change)? {
+                self.store(&with)?;
+            } else if accepted {
+                self.base.assume(&change);
+                self.store(&with)?;
+            } else {
+                self.store(&without)?;
+            }
+        }
+        self.end_step()
     }
 
     /// Settles a turn that was interrupted the last time this vault was open.
@@ -617,7 +707,7 @@ impl Session {
         std::mem::take(&mut self.changed)
     }
 
-    fn record_outside(&mut self) -> Result<(), SessionError> {
+    pub(crate) fn record_outside(&mut self) -> Result<(), SessionError> {
         self.record_outside_with(&mut |_| true)
     }
 
@@ -644,6 +734,7 @@ impl Session {
         }
         record.state = record.state.transition(TurnState::Completed)?;
         record.completed = Some(format_time(&(self.clock)()));
+        self.keep_outside(&changes);
         self.store(&record)?;
         self.base.accept(&self.vault, &changes);
         self.base.save(&self.vault)?;

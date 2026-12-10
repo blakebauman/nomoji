@@ -26,7 +26,7 @@ impl TurnState {
             (Requested, Granted)
             | (Granted, Active)
             | (Active, Completed | Abandoned)
-            | (Completed, Reverted) => Ok(to),
+            | (Completed | Abandoned, Reverted) => Ok(to),
             (from, to) => Err(InvalidTransition { from, to }),
         }
     }
@@ -46,6 +46,7 @@ mod tests {
             (Active, Completed),
             (Active, Abandoned),
             (Completed, Reverted),
+            (Abandoned, Reverted),
         ];
         for from in states {
             for to in states {

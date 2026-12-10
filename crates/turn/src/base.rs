@@ -263,7 +263,7 @@ impl Base {
     }
 
     /// The last known content, if there is an undamaged copy.
-    fn content(&self, vault: &Vault, sha256: &str) -> Option<Vec<u8>> {
+    pub fn content(&self, vault: &Vault, sha256: &str) -> Option<Vec<u8>> {
         let bytes = vault.read_state(&copy_name(sha256)).ok()??;
         (ContentHash::of(&bytes).to_string() == sha256).then_some(bytes)
     }

@@ -288,6 +288,43 @@ impl Vault {
         }
     }
 
+    /// The files in a folder in `.nomoji/` and the folders inside it, as `read_state` names them.
+    pub fn list_state(&self, folder: &str) -> Result<Vec<String>, VaultError> {
+        let mut found = Vec::new();
+        let mut folders = vec![folder.to_owned()];
+        while let Some(folder) = folders.pop() {
+            let children = match fs::read_dir(self.root.join(".nomoji").join(&folder)) {
+                Ok(children) => children,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            };
+            for child in children {
+                let child = child?;
+                let Ok(name) = child.file_name().into_string() else { continue };
+                let name = format!("{folder}/{name}");
+                if child.file_type()?.is_dir() {
+                    folders.push(name);
+                } else {
+                    found.push(name);
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// Removes a folder, and those it is in, for as long as they are empty.
+    pub fn remove_empty_folders(&self, path: &str) -> Result<(), VaultError> {
+        let mut path = path;
+        while let Ok(folder) = VaultPath::new(path) {
+            // This refuses to remove a folder that holds anything.
+            if fs::remove_dir(self.resolve(&folder)?).is_err() {
+                break;
+            }
+            path = path.rsplit_once('/').map_or("", |(parent, _)| parent);
+        }
+        Ok(())
+    }
+
     /// Like [`Self::write_state`], but a power cut may lose or damage the file.
     pub fn write_cache(&self, name: &str, bytes: &[u8]) -> Result<(), VaultError> {
         let target = self.root.join(".nomoji").join(name);

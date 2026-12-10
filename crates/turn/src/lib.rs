@@ -4,11 +4,22 @@
 
 mod actor;
 mod base;
+mod governor;
+mod history;
+mod memo;
+mod merge;
 mod record;
+mod revert;
+mod scope;
 mod session;
 mod state;
 
 pub use actor::{Actor, ParseActorError};
+pub use governor::{AgentWrite, Budget, Grant, Limit, Refusal, TurnRequest};
+pub use memo::{Memo, Next};
+pub use merge::Chunk;
 pub use record::{Change, FORMAT, FileVersion, Op, RecordError, TurnRecord};
+pub use revert::{Conflict, Resolution, RevertFile, RevertPlan, RevertStep};
+pub use scope::Glob;
 pub use session::{Edit, IDLE_TIMEOUT, Note, Progress, Session, SessionError, Trash};
 pub use state::{InvalidTransition, TurnState};
