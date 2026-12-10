@@ -58,9 +58,17 @@ fn current(workspace: &Workspace) -> Result<VaultInfo, IpcError> {
 
 fn info(root: &Path) -> VaultInfo {
     let name = root.file_name().unwrap_or(root.as_os_str());
-    VaultInfo {
-        name: name.to_string_lossy().into_owned(),
-        path: root.to_string_lossy().into_owned(),
+    VaultInfo { name: name.to_string_lossy().into_owned(), path: plain(&root.to_string_lossy()) }
+}
+
+/// The path as people write it. Resolving a path on Windows gives `\\?\C:\Notes`.
+fn plain(path: &str) -> String {
+    match path.strip_prefix(r"\\?\") {
+        Some(rest) => match rest.strip_prefix(r"UNC\") {
+            Some(share) => format!(r"\\{share}"),
+            None => rest.to_owned(),
+        },
+        None => path.to_owned(),
     }
 }
 
@@ -170,4 +178,16 @@ pub fn move_entry(
 pub fn trash_entry(workspace: State<'_, Workspace>, path: String) -> Result<(), IpcError> {
     let path = VaultPath::new(&path)?;
     workspace.with(|session| session.trash_entry(&path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_paths_lose_their_prefix() {
+        assert_eq!(plain(r"\\?\C:\Notes"), r"C:\Notes");
+        assert_eq!(plain(r"\\?\UNC\server\Notes"), r"\\server\Notes");
+        assert_eq!(plain("/Users/me/Notes"), "/Users/me/Notes");
+    }
 }

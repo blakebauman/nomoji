@@ -135,7 +135,7 @@ test("switching vaults saves first and takes nothing along", async ({ page, vaul
     await editor(page).press("ControlOrMeta+End");
     await page.keyboard.type("!");
     await page.getByRole("button", { name: /^Vault:/ }).click();
-    await page.getByRole("menuitem").first().click();
+    await page.getByRole("menuitem", { name: basename(vault.path) }).click();
     await expect(page.getByRole("button", { name: /^Vault: nomoji-(?!other)/ })).toBeVisible();
     await expect(page.getByRole("tab")).toHaveCount(0);
     expect(await readFile(join(other, "a.md"), "utf8")).toBe("other!");
