@@ -41,6 +41,14 @@ pub struct Note {
     pub hash: ContentHash,
 }
 
+/// How far opening a vault has got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    /// Files checked, or entries found while there is no total.
+    pub done: usize,
+    pub total: Option<usize>,
+}
+
 /// How to delete a file or folder.
 pub type Trash = fn(&Path) -> io::Result<()>;
 
@@ -90,7 +98,31 @@ impl Session {
         Self::with_clock(root, trash, Box::new(ZonedDateTime::now))
     }
 
+    /// Like [`Self::open_with_trash`], calling `on_progress` regularly. Fails with
+    /// [`VaultError::Cancelled`] once it returns false.
+    pub fn open_with_progress(
+        root: &Path,
+        trash: Trash,
+        on_progress: &mut dyn FnMut(Progress) -> bool,
+    ) -> Result<Self, SessionError> {
+        Self::start(root, trash, Box::new(ZonedDateTime::now), on_progress)
+    }
+
+    /// Whether this folder has been opened as a vault before.
+    pub fn has_opened(vault: &Vault) -> Result<bool, SessionError> {
+        Base::is_saved(vault)
+    }
+
     fn with_clock(root: &Path, trash: Trash, clock: Clock) -> Result<Self, SessionError> {
+        Self::start(root, trash, clock, &mut |_| true)
+    }
+
+    fn start(
+        root: &Path,
+        trash: Trash,
+        clock: Clock,
+        on_progress: &mut dyn FnMut(Progress) -> bool,
+    ) -> Result<Self, SessionError> {
         let vault = Vault::open(root)?;
         let lock = vault.lock()?.ok_or(SessionError::AlreadyOpen)?;
         let base = Base::load(&vault)?;
@@ -106,7 +138,7 @@ impl Session {
             _lock: lock,
         };
         session.recover()?;
-        session.record_outside()?;
+        session.record_outside_with(on_progress)?;
         // Whoever opened the vault has yet to read it.
         session.unreported.clear();
         // Keep the file times it learned, so the next open need not read every file.
@@ -447,7 +479,14 @@ impl Session {
     }
 
     fn record_outside(&mut self) -> Result<(), SessionError> {
-        let changes = self.base.detect(&self.vault)?;
+        self.record_outside_with(&mut |_| true)
+    }
+
+    fn record_outside_with(
+        &mut self,
+        on_progress: &mut dyn FnMut(Progress) -> bool,
+    ) -> Result<(), SessionError> {
+        let changes = self.base.detect(&self.vault, on_progress)?;
         if changes.is_empty() {
             return Ok(());
         }
@@ -901,6 +940,28 @@ mod tests {
     fn a_vault_opens_in_one_place_at_a_time() {
         let f = Fixture::new();
         assert!(matches!(Session::open(f.dir.path()), Err(SessionError::AlreadyOpen)));
+    }
+
+    #[test]
+    fn opening_can_be_cancelled_and_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.md", "b.md", "c.md"] {
+            fs::write(dir.path().join(name), name).unwrap();
+        }
+        let mut totals = BTreeSet::new();
+        let mut stop_at_second = |progress: Progress| {
+            totals.extend(progress.total);
+            progress.total.is_none() || progress.done < 2
+        };
+        let error = Session::open_with_progress(dir.path(), remove, &mut stop_at_second).err();
+        assert!(matches!(error, Some(SessionError::Vault(VaultError::Cancelled))));
+        assert_eq!(totals, [3].into());
+        let vault = Vault::open(dir.path()).unwrap();
+        assert!(!Session::has_opened(&vault).unwrap());
+
+        let mut session = Session::open(dir.path()).unwrap();
+        assert!(Session::has_opened(&vault).unwrap());
+        assert_eq!(session.sync().unwrap(), []);
     }
 
     #[test]

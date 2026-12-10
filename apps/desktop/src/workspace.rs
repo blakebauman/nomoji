@@ -1,14 +1,15 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use nomoji_bindings::IpcError;
-use nomoji_turn::{Session, SessionError, Trash};
-use nomoji_vault::{WatchEvent, Watcher};
+use nomoji_turn::{Progress, Session, SessionError, Trash};
+use nomoji_vault::{Vault, VaultError, WatchEvent, Watcher};
 
-use crate::{SyncFailed, VaultChanged};
+use crate::{OpenProgress, SyncFailed, VaultChanged};
 
 /// How long the disk must be quiet before checking it, so one save is not seen in pieces.
 const SETTLE: Duration = Duration::from_millis(100);
@@ -19,7 +20,10 @@ const IDLE_CHECK: Duration = Duration::from_secs(10);
 /// The open vault, if any.
 pub struct Workspace {
     open: Arc<Mutex<Option<Open>>>,
+    /// Set while a vault is being opened. Holding true cancels it.
+    opening: Mutex<Option<Arc<AtomicBool>>>,
     trash: Trash,
+    large_folder: usize,
     pick: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
     events: Arc<Events>,
 }
@@ -29,20 +33,27 @@ struct Open {
     _watcher: Watcher,
 }
 
-struct Events {
-    changed: Box<dyn Fn(VaultChanged) + Send + Sync>,
-    failed: Box<dyn Fn(SyncFailed) + Send + Sync>,
+pub struct Events {
+    pub changed: Box<dyn Fn(VaultChanged) + Send + Sync>,
+    pub failed: Box<dyn Fn(SyncFailed) + Send + Sync>,
+    pub progress: Box<dyn Fn(OpenProgress) + Send + Sync>,
 }
 
 impl Workspace {
     pub fn new(
         trash: Trash,
+        large_folder: usize,
         pick: impl Fn() -> Option<PathBuf> + Send + Sync + 'static,
-        changed: impl Fn(VaultChanged) + Send + Sync + 'static,
-        failed: impl Fn(SyncFailed) + Send + Sync + 'static,
+        events: Events,
     ) -> Self {
-        let events = Arc::new(Events { changed: Box::new(changed), failed: Box::new(failed) });
-        Self { open: Arc::default(), trash, pick: Box::new(pick), events }
+        Self {
+            open: Arc::default(),
+            opening: Mutex::default(),
+            trash,
+            large_folder,
+            pick: Box::new(pick),
+            events: Arc::new(events),
+        }
     }
 
     /// Asks the user for a folder.
@@ -50,18 +61,56 @@ impl Workspace {
         (self.pick)()
     }
 
-    /// Opens a vault, closing any other.
-    pub fn open(&self, root: &Path) -> Result<(), IpcError> {
+    /// Opens a vault, closing any other. Other commands can run meanwhile.
+    pub fn open(&self, root: &Path, allow_large: bool) -> Result<(), IpcError> {
+        let opening = Opening::start(&self.opening)?;
+        let mut on_progress = |Progress { done, total }: Progress| {
+            (self.events.progress)(OpenProgress { done: count(done), total: total.map(count) });
+            !opening.cancelled()
+        };
+        if !allow_large && self.is_large(root, &mut on_progress)? {
+            return Err(IpcError::large_folder());
+        }
         self.close();
-        let mut open = lock(&self.open);
-        let session = Session::open_with_trash(root, self.trash)?;
+        let session = Session::open_with_progress(root, self.trash, &mut on_progress)?;
         let (send, receive) = mpsc::channel();
         // Sending fails only once the vault is closed.
         let watcher = session.vault().watch(move |event| drop(send.send(event)))?;
-        *open = Some(Open { session, _watcher: watcher });
+        if opening.cancelled() {
+            return Err(IpcError::cancelled());
+        }
+        *lock(&self.open) = Some(Open { session, _watcher: watcher });
         let (target, events) = (Arc::downgrade(&self.open), self.events.clone());
         thread::spawn(move || follow(&receive, &target, &events));
         Ok(())
+    }
+
+    pub fn cancel_open(&self) {
+        if let Some(cancelled) = &*lock(&self.opening) {
+            cancelled.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether a folder that has not been a vault before has a lot of files. Writes nothing to it.
+    fn is_large(
+        &self,
+        root: &Path,
+        on_progress: &mut dyn FnMut(Progress) -> bool,
+    ) -> Result<bool, IpcError> {
+        let vault = Vault::open(root)?;
+        if Session::has_opened(&vault)? {
+            return Ok(false);
+        }
+        let mut large = false;
+        let scan = vault.scan_with(&mut |found| {
+            large = found > self.large_folder;
+            !large && on_progress(Progress { done: found, total: None })
+        });
+        match scan {
+            Err(VaultError::Cancelled) if large => Ok(true),
+            Err(error) => Err(error.into()),
+            Ok(_) => Ok(false),
+        }
     }
 
     pub fn close(&self) {
@@ -82,6 +131,38 @@ impl Workspace {
         let open = open.as_mut().ok_or_else(IpcError::no_vault)?;
         action(&mut open.session).map_err(Into::into)
     }
+}
+
+/// A vault being opened. Only one can be at a time.
+struct Opening<'a> {
+    slot: &'a Mutex<Option<Arc<AtomicBool>>>,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl<'a> Opening<'a> {
+    fn start(slot: &'a Mutex<Option<Arc<AtomicBool>>>) -> Result<Self, IpcError> {
+        let mut current = lock(slot);
+        if current.is_some() {
+            return Err(IpcError::opening());
+        }
+        let cancelled = Arc::new(AtomicBool::new(false));
+        *current = Some(cancelled.clone());
+        Ok(Self { slot, cancelled })
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for Opening<'_> {
+    fn drop(&mut self) {
+        *lock(self.slot) = None;
+    }
+}
+
+fn count(files: usize) -> u32 {
+    files.try_into().unwrap_or(u32::MAX)
 }
 
 /// Keeps a vault in step with the disk until it is closed.
@@ -118,4 +199,75 @@ fn check(session: &mut Session, changed: bool) -> Result<Vec<String>, SessionErr
 /// A panic elsewhere leaves nothing half-done here that the vault's own journal does not cover.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use nomoji_bindings::IpcErrorKind;
+
+    use super::*;
+
+    fn workspace(progress: impl Fn() + Send + Sync + 'static) -> Workspace {
+        let events = Events {
+            changed: Box::new(|_| {}),
+            failed: Box::new(|_| {}),
+            progress: Box::new(move |_| progress()),
+        };
+        Workspace::new(|_| Ok(()), 2, || None, events)
+    }
+
+    fn folder(files: usize) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for index in 0..files {
+            fs::write(dir.path().join(format!("{index}.md")), "").unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn a_large_folder_needs_confirmation_only_the_first_time() {
+        let (large, small) = (folder(4), folder(2));
+        let workspace = workspace(|| {});
+        workspace.open(small.path(), false).unwrap();
+
+        let error = workspace.open(large.path(), false).unwrap_err();
+        assert_eq!(error.kind, IpcErrorKind::LargeFolder);
+        assert!(!large.path().join(".nomoji").exists());
+        // The vault that was open still is.
+        assert!(workspace.with(|session| session.sync()).is_ok());
+
+        workspace.open(large.path(), true).unwrap();
+        workspace.close();
+        workspace.open(large.path(), false).unwrap();
+    }
+
+    #[test]
+    fn opening_blocks_no_other_command_and_can_be_cancelled() {
+        let dir = folder(2);
+        let (reached, at_progress) = mpsc::channel();
+        let (resume, paused) = mpsc::channel::<()>();
+        let (reached, paused) = (Mutex::new(Some(reached)), Mutex::new(paused));
+        let workspace = workspace(move || {
+            // Pauses the first time only.
+            if let Some(reached) = lock(&reached).take() {
+                reached.send(()).unwrap();
+                lock(&paused).recv().unwrap();
+            }
+        });
+        thread::scope(|scope| {
+            let opening = scope.spawn(|| workspace.open(dir.path(), true));
+            at_progress.recv().unwrap();
+            let other = workspace.with(|session| session.sync()).unwrap_err();
+            assert_eq!(other.kind, IpcErrorKind::NoVault);
+            let second = workspace.open(dir.path(), true).unwrap_err();
+            assert_eq!(second, IpcError::opening());
+            workspace.cancel_open();
+            resume.send(()).unwrap();
+            let error = opening.join().unwrap().unwrap_err();
+            assert_eq!(error.kind, IpcErrorKind::Cancelled);
+        });
+        workspace.open(dir.path(), true).unwrap();
+    }
 }

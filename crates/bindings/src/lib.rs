@@ -72,12 +72,32 @@ pub enum IpcErrorKind {
     NoVault,
     /// Another NOMOJI process has the vault open.
     AlreadyOpen,
+    /// The folder has so many files that the user should confirm opening it.
+    LargeFolder,
+    Cancelled,
     Other,
 }
 
 impl IpcError {
     pub fn no_vault() -> Self {
         Self { kind: IpcErrorKind::NoVault, message: "no vault is open".to_owned() }
+    }
+
+    pub fn large_folder() -> Self {
+        Self {
+            kind: IpcErrorKind::LargeFolder,
+            message: "this folder has a lot of files".to_owned(),
+        }
+    }
+
+    pub fn cancelled() -> Self {
+        Self { kind: IpcErrorKind::Cancelled, message: "cancelled".to_owned() }
+    }
+
+    /// A vault is already being opened.
+    pub fn opening() -> Self {
+        let message = "a vault is already being opened".to_owned();
+        Self { kind: IpcErrorKind::Other, message }
     }
 
     pub fn invalid(error: &impl ToString) -> Self {
@@ -103,6 +123,7 @@ impl From<SessionError> for IpcError {
             {
                 IpcErrorKind::NotFound
             }
+            SessionError::Vault(VaultError::Cancelled) => IpcErrorKind::Cancelled,
             SessionError::LeaseHeld { .. } => IpcErrorKind::LeaseHeld,
             SessionError::NotText(_) => IpcErrorKind::NotText,
             SessionError::AlreadyOpen => IpcErrorKind::AlreadyOpen,

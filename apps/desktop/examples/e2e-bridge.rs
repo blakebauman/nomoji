@@ -27,10 +27,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let system = System {
         trash: delete,
         pick_folder: |_| std::env::var_os("NOMOJI_E2E_VAULT").map(Into::into),
+        large_folder: 20,
     };
     let app = nomoji_desktop::build(mock_builder(), mock_context(noop_assets()), system)?;
     let webview = WebviewWindowBuilder::new(&app, "main", Default::default()).build()?;
-    for name in ["vault-changed", "sync-failed"] {
+    for name in ["vault-changed", "sync-failed", "open-progress"] {
         app.listen_any(name, move |event| {
             let payload = serde_json::from_str(event.payload()).unwrap_or(Value::Null);
             send(&json!({ "event": name, "payload": payload }));

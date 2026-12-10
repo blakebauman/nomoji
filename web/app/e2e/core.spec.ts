@@ -17,7 +17,10 @@ test("commands, errors and events reach the page from the real core", async ({ p
   const url = `/@fs/${file.replaceAll("\\", "/").replace(/^\//, "")}`;
   const ipc = await page.evaluateHandle<Ipc>(`import(${JSON.stringify(url)})`);
 
-  const opened = await ipc.evaluate(({ commands }, path) => commands.openVault(path), vault.path);
+  const opened = await ipc.evaluate(
+    ({ commands }, path) => commands.openVault(path, false),
+    vault.path,
+  );
   expect(opened.status).toBe("ok");
 
   const missing = await ipc.evaluate(({ commands }) => commands.openNote("missing.md"));

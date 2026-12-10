@@ -63,6 +63,8 @@ If NOMOJI stops before step 4, the next open compares the disk with the journal.
 
 Turn ids sort in the order the turns began, even if the clock goes back.
 
+Files that are only in cloud storage are not read, so they have no history until something downloads them. Moving one downloads it. Deleting one that was never read leaves no record.
+
 ## Memo
 
 Markdown with YAML frontmatter. Required for agent turns, optional for human turns.

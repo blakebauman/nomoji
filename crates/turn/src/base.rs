@@ -3,14 +3,14 @@
 //! Everything here is a cache in `.nomoji/cache/`. Losing it loses only the ability to describe
 //! outside edits made before it is rebuilt.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use nomoji_vault::{ContentHash, EntryKind, Vault, VaultError, VaultPath};
+use nomoji_vault::{ContentHash, EntryKind, Scan, Vault, VaultError, VaultPath};
 use serde::{Deserialize, Serialize};
 
 use crate::record::FileVersion;
-use crate::{Change, SessionError};
+use crate::{Change, Progress, SessionError};
 
 const MANIFEST: &str = "cache/base.json";
 
@@ -25,6 +25,10 @@ pub(crate) struct Base {
     /// The newest turn. Keeps ids in order across restarts if the clock goes back.
     #[serde(default)]
     pub last_turn: Option<String>,
+    /// Files first seen while only in cloud storage. Their content is not known until something
+    /// downloads them, and that is not a change.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    unread: BTreeSet<String>,
     /// Content read by the last `detect`, for `accept`.
     #[serde(skip)]
     pending: HashMap<String, Vec<u8>>,
@@ -50,6 +54,10 @@ impl Base {
             Some(base) => Self { ready: true, ..base },
             None => Self::default(),
         })
+    }
+
+    pub fn is_saved(vault: &Vault) -> Result<bool, SessionError> {
+        Ok(vault.read_state(MANIFEST)?.is_some())
     }
 
     pub fn save(&self, vault: &Vault) -> Result<(), SessionError> {
@@ -82,6 +90,7 @@ impl Base {
             // Without the copy, the next outside edit simply has no diff.
             let _ = vault.write_cache(&copy_name(&version.sha256), bytes);
         }
+        self.unread.remove(path.as_str());
         let known = Known { version, changed: None };
         if let Some(old) = self.files.insert(path.to_string(), known) {
             self.drop_copy(vault, &old.version.sha256);
@@ -91,6 +100,9 @@ impl Base {
     pub fn rename(&mut self, from: &VaultPath, to: &VaultPath) {
         if let Some(known) = self.files.remove(from.as_str()) {
             self.files.insert(to.to_string(), known);
+        }
+        if self.unread.remove(from.as_str()) {
+            self.unread.insert(to.to_string());
         }
     }
 
@@ -109,17 +121,47 @@ impl Base {
 
     /// Compares the vault with the last known state, without accepting the differences. The first
     /// time, there is nothing to compare with and this accepts everything.
-    pub fn detect(&mut self, vault: &Vault) -> Result<Vec<Change>, SessionError> {
-        self.pending.clear();
+    pub fn detect(
+        &mut self,
+        vault: &Vault,
+        on_progress: &mut dyn FnMut(Progress) -> bool,
+    ) -> Result<Vec<Change>, SessionError> {
         let started = SystemTime::now();
-        let scan = vault.scan()?;
+        let scan =
+            vault.scan_with(&mut |found| on_progress(Progress { done: found, total: None }))?;
+        self.compare(vault, scan, started, on_progress)
+    }
+
+    /// The part of `detect` that follows the scan, which began at `started`.
+    fn compare(
+        &mut self,
+        vault: &Vault,
+        scan: Scan,
+        started: SystemTime,
+        on_progress: &mut dyn FnMut(Progress) -> bool,
+    ) -> Result<Vec<Change>, SessionError> {
+        self.pending.clear();
         let mut seen = HashSet::new();
         let mut changes = Vec::new();
         let mut created = Vec::new();
-        for entry in scan.entries.into_iter().filter(|entry| entry.kind == EntryKind::File) {
+        let files: Vec<_> =
+            scan.entries.into_iter().filter(|entry| entry.kind == EntryKind::File).collect();
+        let total = Some(files.len());
+        for (done, entry) in files.into_iter().enumerate() {
+            if !on_progress(Progress { done, total }) {
+                return Err(VaultError::Cancelled.into());
+            }
             let key = entry.path.to_string();
             seen.insert(key.clone());
             let known = self.files.get(&key);
+            // Reading it would download it. If it changed elsewhere, that shows once something
+            // else does.
+            if entry.online_only {
+                if known.is_none() {
+                    self.unread.insert(key);
+                }
+                continue;
+            }
             // Some filesystems round times to as much as two seconds, so a file that changed more
             // recently than that could change again without showing it.
             let settled = |time: &SystemTime| {
@@ -150,7 +192,7 @@ impl Base {
                     let before = (known.version.clone(), content.as_deref());
                     changes.push(Change::modified_from(&entry.path, before, &bytes));
                 }
-                None if !self.ready => {
+                None if !self.ready || self.unread.contains(&key) => {
                     self.put(vault, &entry.path, &bytes);
                     self.files.insert(key, Known { version, changed });
                     continue;
@@ -159,6 +201,12 @@ impl Base {
             }
             self.pending.insert(key, bytes);
         }
+        // A folder that cannot be read says nothing about its files.
+        let gone = |key: &str| {
+            let location = vault.root().join(key);
+            !seen.contains(key) && !scan.skipped.iter().any(|skip| location.starts_with(skip))
+        };
+        self.unread.retain(|key| !gone(key));
         if !self.ready {
             self.ready = true;
             self.save(vault)?;
@@ -167,9 +215,7 @@ impl Base {
 
         for (key, known) in &self.files {
             let Ok(path) = VaultPath::new(key) else { continue };
-            // A folder that cannot be read says nothing about its files.
-            let location = vault.root().join(key);
-            if seen.contains(key) || scan.skipped.iter().any(|skip| location.starts_with(skip)) {
+            if !gone(key) {
                 continue;
             }
             // A file that vanished while an identical one appeared was moved.
@@ -229,4 +275,88 @@ fn copy_name(sha256: &str) -> String {
 
 fn nanos(time: SystemTime) -> Option<u64> {
     time.duration_since(UNIX_EPOCH).ok()?.as_nanos().try_into().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use nomoji_vault::VaultPath;
+
+    use super::*;
+    use crate::Op;
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        vault: Vault,
+        base: Base,
+        online: Vec<&'static str>,
+    }
+
+    impl Fixture {
+        fn new(files: &[&str]) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let vault = Vault::open(dir.path()).unwrap();
+            for file in files {
+                vault.create(&path(file), file.as_bytes()).unwrap();
+            }
+            Self { _dir: dir, vault, base: Base::default(), online: Vec::new() }
+        }
+
+        /// What `detect` finds when the files in `online` are only in cloud storage.
+        fn detect(&mut self) -> Vec<(Op, String)> {
+            let mut scan = self.vault.scan().unwrap();
+            for entry in &mut scan.entries {
+                entry.online_only = self.online.contains(&entry.path.as_str());
+            }
+            let found =
+                self.base.compare(&self.vault, scan, SystemTime::now(), &mut |_| true).unwrap();
+            self.base.accept(&self.vault, &found);
+            found.into_iter().map(|change| (change.op, change.path)).collect()
+        }
+
+        fn knows(&self, file: &str) -> bool {
+            self.base.matches(&path(file), ContentHash::of(file.as_bytes()))
+        }
+    }
+
+    fn path(raw: &str) -> VaultPath {
+        VaultPath::new(raw).unwrap()
+    }
+
+    #[test]
+    fn online_only_files_are_not_read_and_downloading_one_is_not_a_change() {
+        let mut f = Fixture::new(&["cloud.md", "local.md"]);
+        f.online = vec!["cloud.md"];
+        assert_eq!(f.detect(), []);
+        assert!(f.knows("local.md"));
+        assert!(!f.knows("cloud.md"));
+        // It is still unread after closing and opening the vault.
+        f.base.save(&f.vault).unwrap();
+        f.base = Base::load(&f.vault).unwrap();
+        f.online.clear();
+        assert_eq!(f.detect(), []);
+        assert!(f.knows("cloud.md"));
+    }
+
+    #[test]
+    fn a_file_whose_download_is_removed_is_not_deleted() {
+        let mut f = Fixture::new(&["a.md"]);
+        f.detect();
+        f.online = vec!["a.md"];
+        assert_eq!(f.detect(), []);
+        assert!(f.knows("a.md"));
+    }
+
+    #[test]
+    fn an_unread_file_can_be_deleted_moved_and_made_again() {
+        let mut f = Fixture::new(&["a.md", "b.md"]);
+        f.online = vec!["a.md", "b.md"];
+        f.detect();
+        f.vault.rename(&path("a.md"), &path("moved.md")).unwrap();
+        f.base.rename(&path("a.md"), &path("moved.md"));
+        f.vault.trash(&path("b.md"), |path| std::fs::remove_file(path)).unwrap();
+        f.online.clear();
+        assert_eq!(f.detect(), []);
+        f.vault.create(&path("b.md"), b"new").unwrap();
+        assert_eq!(f.detect(), [(Op::Created, "b.md".to_owned())]);
+    }
 }

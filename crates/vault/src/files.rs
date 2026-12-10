@@ -60,6 +60,8 @@ pub enum VaultError {
     Exists(VaultPath),
     #[error("{0} is a symbolic link, or is inside one")]
     Symlink(VaultPath),
+    #[error("cancelled")]
+    Cancelled,
     #[error("could not watch the vault")]
     Watch(#[from] notify::Error),
     #[error(transparent)]
@@ -80,6 +82,8 @@ pub struct Entry {
     /// When the file last changed, if known. Unix keeps a time for this that programs cannot set,
     /// unlike the modification time.
     pub changed: Option<SystemTime>,
+    /// Whether the content is only in cloud storage, so that reading it downloads it.
+    pub online_only: bool,
 }
 
 #[derive(Debug, Default)]
@@ -111,6 +115,12 @@ impl Vault {
 
     /// Lists every file and folder except hidden ones.
     pub fn scan(&self) -> Result<Scan, VaultError> {
+        self.scan_with(&mut |_| true)
+    }
+
+    /// Like [`Self::scan`], calling `keep_going` with the number of entries found so far. Fails
+    /// with [`VaultError::Cancelled`] once it returns false.
+    pub fn scan_with(&self, keep_going: &mut dyn FnMut(usize) -> bool) -> Result<Scan, VaultError> {
         let mut scan = Scan::default();
         let mut folders = vec![self.root.clone()];
         while let Some(folder) = folders.pop() {
@@ -123,6 +133,9 @@ impl Vault {
                 }
             };
             for child in children {
+                if !keep_going(scan.entries.len()) {
+                    return Err(VaultError::Cancelled);
+                }
                 let Ok(child) = child else {
                     scan.skipped.push(folder.clone());
                     continue;
@@ -148,7 +161,8 @@ impl Vault {
                     continue;
                 };
                 let changed = changed(&meta);
-                scan.entries.push(Entry { path, kind, bytes: meta.len(), changed });
+                let online_only = online_only(&meta);
+                scan.entries.push(Entry { path, kind, bytes: meta.len(), changed, online_only });
             }
         }
         scan.entries.sort_by(|a, b| a.path.cmp(&b.path));
@@ -336,6 +350,27 @@ fn changed(meta: &fs::Metadata) -> Option<SystemTime> {
 #[cfg(not(unix))]
 fn changed(meta: &fs::Metadata) -> Option<SystemTime> {
     meta.modified().ok()
+}
+
+/// iCloud Drive, and other providers on macOS, leave such files without their data.
+#[cfg(target_os = "macos")]
+fn online_only(meta: &fs::Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    const SF_DATALESS: u32 = 0x4000_0000;
+    meta.st_flags() & SF_DATALESS != 0
+}
+
+/// OneDrive, and other providers on Windows, mark such files as slow to read.
+#[cfg(windows)]
+fn online_only(meta: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
+    meta.file_attributes() & FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS != 0
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn online_only(_meta: &fs::Metadata) -> bool {
+    false
 }
 
 fn exists_or_io(error: io::Error, path: &VaultPath) -> VaultError {
@@ -563,6 +598,17 @@ mod tests {
         assert_eq!((found[1].0, found[1].1), ("b", Folder));
         assert_eq!(found[2], ("b/note.md", File, 4));
         assert_eq!(found.len(), 3);
+    }
+
+    #[test]
+    fn a_scan_stops_when_told_to() {
+        let (_dir, vault) = vault();
+        for name in ["a.md", "b.md", "c.md"] {
+            vault.create(&path(name), b"").unwrap();
+        }
+        let error = vault.scan_with(&mut |found| found < 2).unwrap_err();
+        assert!(matches!(error, VaultError::Cancelled));
+        assert_eq!(vault.scan_with(&mut |_| true).unwrap().entries.len(), 3);
     }
 
     #[cfg(unix)]

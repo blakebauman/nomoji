@@ -14,20 +14,31 @@ pub fn app_info() -> AppInfo {
     AppInfo::current()
 }
 
-/// Asks the user for a folder and opens it. `null` if they cancel.
+/// Asks the user for a folder. `null` if they cancel.
 #[tauri::command(async)]
 #[specta::specta]
-pub fn pick_vault(workspace: State<'_, Workspace>) -> Result<Option<VaultInfo>, IpcError> {
-    match workspace.pick() {
-        Some(folder) => open(&workspace, &folder).map(Some),
-        None => Ok(None),
-    }
+pub fn pick_folder(workspace: State<'_, Workspace>) -> Option<String> {
+    workspace.pick().map(|folder| folder.to_string_lossy().into_owned())
 }
 
+/// Opens a folder as a vault. Fails with `largeFolder` if it is new and has a lot of files, unless
+/// `allow_large`.
 #[tauri::command(async)]
 #[specta::specta]
-pub fn open_vault(workspace: State<'_, Workspace>, path: String) -> Result<VaultInfo, IpcError> {
-    open(&workspace, Path::new(&path))
+pub fn open_vault(
+    workspace: State<'_, Workspace>,
+    path: String,
+    allow_large: bool,
+) -> Result<VaultInfo, IpcError> {
+    workspace.open(Path::new(&path), allow_large)?;
+    current(&workspace)
+}
+
+/// Makes an `open_vault` that is still running fail with `cancelled`.
+#[tauri::command]
+#[specta::specta]
+pub fn cancel_open(workspace: State<'_, Workspace>) {
+    workspace.cancel_open();
 }
 
 /// The vault that is already open, if any.
@@ -35,11 +46,6 @@ pub fn open_vault(workspace: State<'_, Workspace>, path: String) -> Result<Vault
 #[specta::specta]
 pub fn current_vault(workspace: State<'_, Workspace>) -> Option<VaultInfo> {
     current(&workspace).ok()
-}
-
-fn open(workspace: &Workspace, root: &Path) -> Result<VaultInfo, IpcError> {
-    workspace.open(root)?;
-    current(workspace)
 }
 
 fn current(workspace: &Workspace) -> Result<VaultInfo, IpcError> {

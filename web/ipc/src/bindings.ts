@@ -7,11 +7,17 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
-	/**  Asks the user for a folder and opens it. `null` if they cancel. */
-	pickVault: (options?: InvokeOptions) => typedError<VaultInfo | null, IpcError>(__TAURI_INVOKE("pick_vault", undefined, options)),
+	/**  Asks the user for a folder. `null` if they cancel. */
+	pickFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("pick_folder", undefined, options),
 	/**  The vault that is already open, if any. */
 	currentVault: (options?: InvokeOptions) => __TAURI_INVOKE<VaultInfo | null>("current_vault", undefined, options),
-	openVault: (path: string, options?: InvokeOptions) => typedError<VaultInfo, IpcError>(__TAURI_INVOKE("open_vault", { path }, options)),
+	/**
+	 *  Opens a folder as a vault. Fails with `largeFolder` if it is new and has a lot of files, unless
+	 *  `allow_large`.
+	 */
+	openVault: (path: string, allowLarge: boolean, options?: InvokeOptions) => typedError<VaultInfo, IpcError>(__TAURI_INVOKE("open_vault", { path, allowLarge }, options)),
+	/**  Makes an `open_vault` that is still running fail with `cancelled`. */
+	cancelOpen: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_open", undefined, options),
 	listEntries: (options?: InvokeOptions) => typedError<EntryInfo[], IpcError>(__TAURI_INVOKE("list_entries", undefined, options)),
 	openNote: (path: string, options?: InvokeOptions) => typedError<NoteContent, IpcError>(__TAURI_INVOKE("open_note", { path }, options)),
 	/**
@@ -28,6 +34,7 @@ export const commands = {
 
 /** Events */
 export const events = {
+	openProgress: makeEvent<OpenProgress_Serialize, OpenProgress_Deserialize>("open-progress"),
 	syncFailed: makeEvent<SyncFailed, SyncFailed>("sync-failed"),
 	vaultChanged: makeEvent<VaultChanged, VaultChanged>("vault-changed"),
 };
@@ -56,12 +63,31 @@ export type IpcErrorKind =
 /**  Another actor is editing the note. */
 "leaseHeld" | "notText" | "invalidPath" | "noVault" | 
 /**  Another NOMOJI process has the vault open. */
-"alreadyOpen" | "other";
+"alreadyOpen" | 
+/**  The folder has so many files that the user should confirm opening it. */
+"largeFolder" | "cancelled" | "other";
 
 export type NoteContent = {
 	content: string,
 	/**  Identifies this content when saving over it. */
 	hash: string,
+};
+
+/**  How far opening a vault has got. */
+export type OpenProgress = OpenProgress_Serialize | OpenProgress_Deserialize;
+
+/**  How far opening a vault has got. */
+export type OpenProgress_Deserialize = {
+	/**  Files checked, or files and folders found while there is no total. */
+	done: number,
+	total?: number | null,
+};
+
+/**  How far opening a vault has got. */
+export type OpenProgress_Serialize = {
+	/**  Files checked, or files and folders found while there is no total. */
+	done: number,
+	total: number | null,
 };
 
 /**  Checking for changes by other programs failed. */

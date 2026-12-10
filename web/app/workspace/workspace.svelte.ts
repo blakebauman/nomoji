@@ -1,4 +1,11 @@
-import { commands, type EntryInfo, events, type IpcError, type VaultInfo } from "@nomoji/ipc";
+import {
+  commands,
+  type EntryInfo,
+  events,
+  type IpcError,
+  type OpenProgress,
+  type VaultInfo,
+} from "@nomoji/ipc";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { tick } from "svelte";
 import { Buffer } from "./buffer.svelte";
@@ -9,6 +16,10 @@ type Result<T> = { status: "ok"; data: T } | { status: "error"; error: IpcError 
 /** The open vault and everything the window shows of it. */
 export class Workspace {
   ready = $state(false);
+  /** The folder being opened, and how far that has got once it is known. */
+  opening = $state.raw<{ path: string; progress?: OpenProgress } | null>(null);
+  /** A folder with so many files that opening it needs the user's confirmation. */
+  largeFolder = $state.raw<string | null>(null);
   vault = $state.raw<VaultInfo | null>(null);
   entries = $state.raw<EntryInfo[]>([]);
   tabs = $state<Buffer[]>([]);
@@ -25,6 +36,9 @@ export class Workspace {
       events.vaultChanged.listen(({ payload }) => this.#changedOutside(payload.paths)),
       events.syncFailed.listen(({ payload }) => {
         this.error = `Couldn't check the vault for changes: ${payload.message}`;
+      }),
+      events.openProgress.listen(({ payload }) => {
+        if (this.opening) this.opening = { ...this.opening, progress: payload };
       }),
       getCurrentWindow().onCloseRequested(async (event) => {
         if ((await this.saveAll()) || this.#closeAnyway) return;
@@ -46,8 +60,31 @@ export class Workspace {
   }
 
   async pickVault() {
-    const vault = await this.#run(commands.pickVault());
-    if (vault) await this.#show(vault);
+    try {
+      const path = await commands.pickFolder();
+      if (path !== null) await this.openVault(path, false);
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  /** Opens a folder. One with a lot of files is put in `largeFolder` instead, unless allowed. */
+  async openVault(path: string, allowLarge: boolean) {
+    this.error = null;
+    this.largeFolder = null;
+    this.opening = { path };
+    try {
+      const result = await commands.openVault(path, allowLarge);
+      if (result.status === "ok") await this.#show(result.data);
+      else if (result.error.kind === "largeFolder") this.largeFolder = path;
+      else if (result.error.kind !== "cancelled") this.error = result.error.message;
+    } finally {
+      this.opening = null;
+    }
+  }
+
+  cancelOpen() {
+    return commands.cancelOpen();
   }
 
   async #show(vault: VaultInfo) {
