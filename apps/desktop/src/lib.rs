@@ -270,6 +270,11 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
     agents::relay(args, &config.join(IDENTIFIER), io::stdin().lock(), io::stdout().lock())
 }
 
+/// What `tauri.conf.json` says, and the app's page.
+pub fn context<R: Runtime>() -> Context<R> {
+    tauri::generate_context!()
+}
+
 pub fn run() -> tauri::Result<()> {
     let app = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "macos")]
@@ -282,7 +287,7 @@ pub fn run() -> tauri::Result<()> {
         keychain: true,
         plugin_origin: None,
     };
-    let app = build(app, tauri::generate_context!(), system)?;
+    let app = build(app, context(), system)?;
     app.run(|app, event| {
         if matches!(event, RunEvent::Exit) {
             app.state::<Workspace>().close();
