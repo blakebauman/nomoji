@@ -1,6 +1,7 @@
 //! The Tauri shell. Commands here stay thin and call into `crates/`.
 
 mod agents;
+mod appearance;
 mod commands;
 mod indexer;
 mod keys;
@@ -93,6 +94,12 @@ pub fn ipc<R: Runtime>() -> Builder<R> {
             commands::tags,
             commands::backlinks,
             commands::resolve_link,
+            appearance::settings,
+            appearance::save_settings,
+            appearance::snippets,
+            appearance::layout,
+            appearance::save_layout,
+            appearance::embed,
             commands::turns,
             commands::turn_details,
             commands::unreviewed_turns,

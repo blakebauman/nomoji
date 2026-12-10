@@ -51,6 +51,15 @@ export const commands = {
 	backlinks: (path: string, options?: InvokeOptions) => typedError<Backlinks, IpcError>(__TAURI_INVOKE("backlinks", { path }, options)),
 	/**  Where a link in the note `from` leads. `null` if that does not exist. */
 	resolveLink: (from: string, target: string, wiki: boolean, options?: InvokeOptions) => typedError<LinkDestination_Serialize | null, IpcError>(__TAURI_INVOKE("resolve_link", { from, target, wiki }, options)),
+	settings: (options?: InvokeOptions) => typedError<Settings_Serialize, IpcError>(__TAURI_INVOKE("settings", undefined, options)),
+	saveSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("save_settings", { settings }, options)),
+	snippets: (options?: InvokeOptions) => typedError<SnippetInfo[], IpcError>(__TAURI_INVOKE("snippets", undefined, options)),
+	/**  How the window was arranged, if that is known. */
+	layout: (options?: InvokeOptions) => typedError<LayoutInfo_Serialize | null, IpcError>(__TAURI_INVOKE("layout", undefined, options)),
+	/**  Does nothing if `vault` is no longer the one that is open. */
+	saveLayout: (vault: string, layout: LayoutInfo_Deserialize, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("save_layout", { vault, layout }, options)),
+	/**  What to show for an embed in the note `from`. `null` if there is nothing there. */
+	embed: (from: string, target: string, wiki: boolean, options?: InvokeOptions) => typedError<EmbedInfo | null, IpcError>(__TAURI_INVOKE("embed", { from, target, wiki }, options)),
 	/**  What has happened in the vault or to one file, starting before the turn `before`. */
 	turns: (path: string | null, before: string | null, options?: InvokeOptions) => typedError<TurnPage_Serialize, IpcError>(__TAURI_INVOKE("turns", { path, before }, options)),
 	turnDetails: (id: string, options?: InvokeOptions) => typedError<TurnDetails_Serialize, IpcError>(__TAURI_INVOKE("turn_details", { id }, options)),
@@ -247,6 +256,15 @@ export type Draft = {
 	content: string,
 };
 
+/**  What an embed shows. */
+export type EmbedInfo = { kind: "note"; path: string; text: string } | { kind: "image"; path: string; 
+/**  Such as `image/png`. */
+media: string; 
+/**  In base64. */
+data: string } | 
+/**  Something that cannot be shown. */
+{ kind: "file"; path: string };
+
 export type EntryInfo = {
 	path: string,
 	folder: boolean,
@@ -307,6 +325,43 @@ export type IpcErrorKind =
 "alreadyOpen" | 
 /**  The folder has so many files that the user should confirm opening it. */
 "largeFolder" | "cancelled" | "other";
+
+/**  How the window is arranged. */
+export type LayoutInfo = LayoutInfo_Serialize | LayoutInfo_Deserialize;
+
+/**  How the window is arranged. */
+export type LayoutInfo_Deserialize = {
+	root: LayoutNode_Deserialize,
+	/**  Which pane is in use, counting from 0. */
+	active: number,
+	sidebar: boolean,
+	/**  What is shown beside the note, if anything. */
+	details?: string | null,
+};
+
+/**  How the window is arranged. */
+export type LayoutInfo_Serialize = {
+	root: LayoutNode_Serialize,
+	/**  Which pane is in use, counting from 0. */
+	active: number,
+	sidebar: boolean,
+	/**  What is shown beside the note, if anything. */
+	details: string | null,
+};
+
+export type LayoutNode = LayoutNode_Serialize | LayoutNode_Deserialize;
+
+export type LayoutNode_Deserialize = { kind: "pane"; tabs: string[]; active?: string | null } | { kind: "split"; 
+/**  Whether one is above the other. */
+vertical: boolean; children: LayoutNode_Deserialize[]; 
+/**  How much each gets, relative to the others. */
+sizes: number[] };
+
+export type LayoutNode_Serialize = { kind: "pane"; tabs: string[]; active: string | null } | { kind: "split"; 
+/**  Whether one is above the other. */
+vertical: boolean; children: LayoutNode_Serialize[]; 
+/**  How much each gets, relative to the others. */
+sizes: number[] };
 
 /**  The most that one turn may do. */
 export type LimitSettings = {
@@ -512,6 +567,33 @@ export type SearchResults = {
 	notes: Mentions[],
 };
 
+/**  How NOMOJI looks in a vault. */
+export type Settings = Settings_Serialize | Settings_Deserialize;
+
+/**  How NOMOJI looks in a vault. */
+export type Settings_Deserialize = {
+	theme?: Theme,
+	/**  In pixels. */
+	textSize?: number,
+	lineWidth?: number,
+	spellCheck?: boolean,
+};
+
+/**  How NOMOJI looks in a vault. */
+export type Settings_Serialize = {
+	theme: Theme,
+	/**  In pixels. */
+	textSize: number,
+	lineWidth: number,
+	spellCheck: boolean,
+};
+
+/**  A CSS file of the user's. */
+export type SnippetInfo = {
+	name: string,
+	css: string,
+};
+
 /**  Checking for changes by other programs failed. */
 export type SyncFailed = {
 	message: string,
@@ -523,6 +605,10 @@ export type TagInfo = {
 	/**  How many notes have it. */
 	count: number,
 };
+
+export type Theme = 
+/**  As the computer is set. */
+"system" | "light" | "dark";
 
 export type TurnDetails = TurnDetails_Serialize | TurnDetails_Deserialize;
 

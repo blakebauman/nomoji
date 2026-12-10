@@ -1,6 +1,7 @@
 //! Types that cross the IPC boundary. `web/ipc` is generated from them.
 
 mod agents;
+mod appearance;
 
 use std::io;
 
@@ -11,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 pub use agents::*;
+pub use appearance::*;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct AppInfo {

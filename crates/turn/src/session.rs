@@ -116,6 +116,11 @@ struct Journal {
 }
 
 const AGENTS: &str = "agents.json";
+const SETTINGS: &str = "settings.json";
+/// How the window was arranged.
+const LAYOUT: &str = "workspace.json";
+/// The user's CSS files.
+const SNIPPETS: &str = "snippets";
 const DRAFTS: &str = "drafts.json";
 const JOURNAL: &str = "journal.json";
 /// What an agent is doing at this moment. Its turn can be open at the same time as the human's.
@@ -295,6 +300,38 @@ impl Session {
 
     pub fn agents(&self) -> Result<Option<Vec<u8>>, SessionError> {
         Ok(self.vault.read_state(AGENTS)?)
+    }
+
+    pub fn save_settings(&mut self, json: &[u8]) -> Result<(), SessionError> {
+        Ok(self.vault.write_state(SETTINGS, json)?)
+    }
+
+    pub fn settings(&self) -> Result<Option<Vec<u8>>, SessionError> {
+        Ok(self.vault.read_state(SETTINGS)?)
+    }
+
+    pub fn save_layout(&mut self, json: &[u8]) -> Result<(), SessionError> {
+        Ok(self.vault.write_state(LAYOUT, json)?)
+    }
+
+    pub fn layout(&self) -> Result<Option<Vec<u8>>, SessionError> {
+        Ok(self.vault.read_state(LAYOUT)?)
+    }
+
+    /// The user's CSS files, by name.
+    pub fn snippets(&self) -> Result<BTreeMap<String, String>, SessionError> {
+        let mut found = BTreeMap::new();
+        for file in self.vault.list_state(SNIPPETS)? {
+            let Some(name) =
+                file.strip_prefix("snippets/").and_then(|name| name.strip_suffix(".css"))
+            else {
+                continue;
+            };
+            if let Some(css) = self.vault.read_state(&file)? {
+                found.insert(name.to_owned(), String::from_utf8_lossy(&css).into_owned());
+            }
+        }
+        Ok(found)
     }
 
     /// Keeps text that cannot be saved to its note yet, so that it outlives this process.
