@@ -18,6 +18,8 @@ The other settings:
 - **Ask you before** says what waits for your approval. By default that is deleting a note the turn didn't create, moving more than three notes, and changing or removing lines that a person may have written. Waiting doesn't keep you from editing, and doesn't use up the turn's time.
 - **The most for one turn** ends or refuses whatever goes over. Tokens count only for agents that run in NOMOJI, without those the provider had cached.
 
+- **It can use tools that plugins add** is off at first. A [plugin](plugins.md) decides what its tools do, so switch this on only if you trust your plugins to keep to what the agent may do.
+
 Changes to these take effect at once. The limits and what to ask about are fixed when a turn begins.
 
 ## Run one in NOMOJI
@@ -71,6 +73,7 @@ All but the first three rows and `check_request` change something. Changing note
 | `leaseHeld`      | The user has the note open. Work on something else, or try later         |
 | `stale`          | Read the note again                                                      |
 | `changedByOther` | Complete the turn and ask for another                                    |
+| `pluginFailed`   | A plugin's tool didn't work                                              |
 | `denied`         | The user said no                                                         |
 
 A result of `{"waiting": 3}` isn't an error. Call `check_request` with that number until it is settled.

@@ -39,7 +39,7 @@ Every change to a vault belongs to a turn. Turns are stored as plain files, so o
 
 | Field       | Meaning                                                                                                       |
 | ----------- | ------------------------------------------------------------------------------------------------------------- |
-| `actor`     | `human:<id>`, `agent:<id>` or `external`                                                                      |
+| `actor`     | `human:<id>`, `agent:<id>` or `external`. A plugin is `agent:plugin:<id>`                                     |
 | `scope`     | Globs over vault paths                                                                                        |
 | `state`     | `requested`, `granted`, `active`, `completed`, `abandoned` or `reverted`                                      |
 | `completed` | Null until the turn ends                                                                                      |
