@@ -176,7 +176,26 @@
     menu.querySelector("button")?.focus();
   }
 
+  /** Puts the keyboard back on the row that the menu was for. */
+  function closeMenu() {
+    menu?.hidePopover();
+    const path = menuRow?.path;
+    if (path === undefined) return;
+    tree?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)?.focus();
+  }
+
+  function pressOutside(event: PointerEvent) {
+    if (event.target instanceof Node && menu?.contains(event.target)) return;
+    menu?.hidePopover();
+  }
+
   function menuKey(event: KeyboardEvent) {
+    if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+      return;
+    }
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (!step || !menu) return;
     event.preventDefault();
@@ -187,7 +206,7 @@
 
   function choose(action: (path: string) => unknown) {
     const path = menuRow?.path;
-    menu?.hidePopover();
+    closeMenu();
     if (path !== undefined) action(path);
   }
 
@@ -211,6 +230,8 @@
     input.select();
   }
 </script>
+
+<svelte:window onpointerdown={pressOutside} onblur={() => menu?.hidePopover()} />
 
 <nav aria-label="Files">
   <header>
@@ -292,7 +313,9 @@
   </ul>
 </nav>
 
-<div class="menu" role="menu" tabindex="-1" popover="auto" bind:this={menu} onkeydown={menuKey}>
+<!-- Where the menu opens as the button is pressed, WebKit takes its release for a click outside, and
+     would close a menu that closes by itself. -->
+<div class="menu" role="menu" tabindex="-1" popover="manual" bind:this={menu} onkeydown={menuKey}>
   <button role="menuitem" onclick={() => choose(startRenaming)}>Rename</button>
   <button role="menuitem" onclick={() => choose((path) => (cut = path))}>Cut</button>
   {#if cut !== null}

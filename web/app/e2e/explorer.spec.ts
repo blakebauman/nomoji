@@ -63,8 +63,18 @@ test("moves with the keyboard, the menu and by dragging", async ({ page, vault }
   // The open tab follows the note.
   await expect(page.getByTitle("Folder/a.md")).toBeVisible();
 
+  const cut = page.getByRole("menuitem", { name: "Cut" });
   await row(page, "b").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Cut" }).click();
+  await expect(cut).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(cut).toBeHidden();
+  await expect(row(page, "b")).toBeFocused();
+  await row(page, "b").click({ button: "right" });
+  await expect(cut).toBeVisible();
+  await page.getByRole("main").click();
+  await expect(cut).toBeHidden();
+  await row(page, "b").click({ button: "right" });
+  await cut.click();
   await row(page, "Folder").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Move “b” here" }).click();
   await expect(row(page, "b")).toHaveAttribute("aria-level", "2");
