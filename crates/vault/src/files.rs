@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -197,13 +198,7 @@ impl Vault {
 
     /// Writes a new file, creating its parent folders. Fails if the path is taken.
     pub fn create(&self, path: &VaultPath, bytes: &[u8]) -> Result<(), VaultError> {
-        let target = self.resolve(path)?;
-        create_parent(&target)?;
-        let temp = self.temp_file(bytes)?;
-        temp.as_file().sync_all()?;
-        temp.persist_noclobber(&target).map_err(|error| exists_or_io(error.error, path))?;
-        sync_parent(&target)?;
-        Ok(())
+        self.write(&FileWrite { path, bytes, expected: None })
     }
 
     /// Replaces a file's content if it still matches `expected`.
@@ -216,19 +211,85 @@ impl Vault {
         bytes: &[u8],
         expected: ContentHash,
     ) -> Result<(), VaultError> {
+        self.write(&FileWrite { path, bytes, expected: Some(expected) })
+    }
+
+    fn write(&self, write: &FileWrite<'_>) -> Result<(), VaultError> {
+        let (target, temp) = self.stage(write)?;
+        temp.as_file().sync_all()?;
+        commit(write, &target, temp.into_temp_path())?;
+        sync_parent(&target)?;
+        Ok(())
+    }
+
+    /// Makes several writes, as `create` and `replace` do but waiting for the disk only twice in
+    /// all. Returns the result of each. They are not atomic together.
+    pub fn write_all(&self, writes: &[FileWrite<'_>]) -> Vec<Result<(), VaultError>> {
+        let staged: Vec<_> = writes
+            .iter()
+            .map(|write| {
+                let (target, temp) = self.stage(write)?;
+                hand_to_disk(temp.as_file())?;
+                // Programs can only have so many files open.
+                Ok((target, temp.into_temp_path()))
+            })
+            .collect();
+        // No file may replace another until its content is safe.
+        let safe = self.flush_disk();
+        let mut parents = BTreeSet::new();
+        let mut results: Vec<_> = writes
+            .iter()
+            .zip(staged)
+            .map(|(write, staged): (_, Result<_, VaultError>)| {
+                let (target, temp) = staged?;
+                if let Err(error) = &safe {
+                    return Err(io::Error::from(error.kind()).into());
+                }
+                commit(write, &target, temp)?;
+                parents.extend(target.parent().map(Path::to_owned));
+                Ok(())
+            })
+            .collect();
+        if let Err(error) = self.flush_folders(&parents) {
+            for result in results.iter_mut().filter(|result| result.is_ok()) {
+                *result = Err(io::Error::from(error.kind()).into());
+            }
+        }
+        results
+    }
+
+    /// Prepares the content for a write in a temporary file.
+    fn stage(&self, write: &FileWrite<'_>) -> Result<(PathBuf, NamedTempFile), VaultError> {
+        let FileWrite { path, bytes, expected } = write;
         let target = self.resolve(path)?;
-        check_current(&target, path, expected)?;
+        let Some(expected) = expected else {
+            create_parent(&target)?;
+            return Ok((target, self.temp_file(bytes)?));
+        };
+        check_current(&target, path, *expected)?;
         let permissions = fs::metadata(&target)?.permissions();
         if permissions.readonly() {
             return Err(io::Error::from(io::ErrorKind::PermissionDenied).into());
         }
         let temp = self.temp_file(bytes)?;
         temp.as_file().set_permissions(permissions)?;
-        temp.as_file().sync_all()?;
-        let temp = temp.into_temp_path();
-        swap_in(temp, &target, path, expected, ContentHash::of(bytes))?;
-        sync_parent(&target)?;
-        Ok(())
+        Ok((target, temp))
+    }
+
+    fn flush_folders(&self, folders: &BTreeSet<PathBuf>) -> io::Result<()> {
+        // Windows cannot open folders for this and does not need it.
+        if cfg!(unix) {
+            for folder in folders {
+                hand_to_disk(&File::open(folder)?)?;
+            }
+        }
+        self.flush_disk()
+    }
+
+    /// Waits until everything given to `hand_to_disk` would survive a loss of power.
+    fn flush_disk(&self) -> io::Result<()> {
+        // Elsewhere, `hand_to_disk` has waited already.
+        if cfg!(target_os = "macos") { File::open(&self.root)?.sync_all() } else { Ok(()) }
     }
 
     /// Moves a file or folder, creating parent folders. Fails if the destination is taken.
@@ -323,6 +384,28 @@ impl Vault {
             path = path.rsplit_once('/').map_or("", |(parent, _)| parent);
         }
         Ok(())
+    }
+
+    /// As [`Self::write_state`] for several files, waiting for the disk only twice in all.
+    pub fn write_state_all(&self, files: &[(String, Vec<u8>)]) -> Result<(), VaultError> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let mut staged = Vec::new();
+        for (name, bytes) in files {
+            let target = self.root.join(".nomoji").join(name);
+            create_parent(&target)?;
+            let temp = self.temp_file(bytes)?;
+            hand_to_disk(temp.as_file())?;
+            staged.push((target, temp.into_temp_path()));
+        }
+        self.flush_disk()?;
+        let mut parents = BTreeSet::new();
+        for (target, temp) in staged {
+            temp.persist(&target).map_err(|error| error.error)?;
+            parents.extend(target.parent().map(Path::to_owned));
+        }
+        Ok(self.flush_folders(&parents)?)
     }
 
     /// Like [`Self::write_state`], but a power cut may lose or damage the file.
@@ -430,6 +513,39 @@ fn online_only(meta: &fs::Metadata) -> bool {
 #[cfg(not(any(target_os = "macos", windows)))]
 fn online_only(_meta: &fs::Metadata) -> bool {
     false
+}
+
+/// A file to write.
+#[derive(Debug, Clone, Copy)]
+pub struct FileWrite<'a> {
+    pub path: &'a VaultPath,
+    pub bytes: &'a [u8],
+    /// What it must hold. `None` if there must not be one.
+    pub expected: Option<ContentHash>,
+}
+
+/// Puts a staged file in place.
+fn commit(write: &FileWrite<'_>, target: &Path, temp: TempPath) -> Result<(), VaultError> {
+    let FileWrite { path, bytes, expected } = write;
+    match expected {
+        None => {
+            temp.persist_noclobber(target).map_err(|error| exists_or_io(error.error, path))?;
+            Ok(())
+        }
+        Some(expected) => swap_in(temp, target, path, *expected, ContentHash::of(bytes)),
+    }
+}
+
+/// Sends a file to the disk. On macOS this does not wait for the disk to have written it, which is
+/// what takes the time.
+#[cfg(target_os = "macos")]
+fn hand_to_disk(file: &File) -> io::Result<()> {
+    Ok(rustix::fs::fsync(file)?)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn hand_to_disk(file: &File) -> io::Result<()> {
+    file.sync_all()
 }
 
 fn exists_or_io(error: io::Error, path: &VaultPath) -> VaultError {
@@ -592,6 +708,33 @@ mod tests {
         assert!(matches!(error, VaultError::Exists(_)));
         assert_eq!(vault.read(&path("a.md")).unwrap(), b"first");
         assert_eq!(temp_count(&vault), 0);
+    }
+
+    #[test]
+    fn writes_made_together_fail_alone() {
+        let (_dir, vault) = vault();
+        let names = ["a.md", "b.md", "x/c.md", "d.md"].map(path);
+        vault.create(&names[0], b"old").unwrap();
+        vault.create(&names[1], b"changed").unwrap();
+        vault.create(&names[3], b"taken").unwrap();
+        let old = Some(ContentHash::of(b"old"));
+        let expected = [old, old, None, None];
+        let writes: Vec<_> = names
+            .iter()
+            .zip(expected)
+            .map(|(path, expected)| FileWrite { path, bytes: b"new", expected })
+            .collect();
+        let results = vault.write_all(&writes);
+        assert!(results[0].is_ok() && results[2].is_ok());
+        assert!(matches!(results[1], Err(VaultError::Stale(_))));
+        assert!(matches!(results[3], Err(VaultError::Exists(_))));
+        let contents = names.map(|path| vault.read(&path).unwrap());
+        assert_eq!(contents, [&b"new"[..], b"changed", b"new", b"taken"]);
+        assert_eq!(temp_count(&vault), 0);
+
+        let files = ["h/1", "h/2"].map(|name| (name.to_owned(), b"text".to_vec()));
+        vault.write_state_all(&files).unwrap();
+        assert_eq!(vault.read_state("h/2").unwrap().as_deref(), Some(&b"text"[..]));
     }
 
     #[test]

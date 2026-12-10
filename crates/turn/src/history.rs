@@ -12,6 +12,9 @@ use crate::{Change, Op, Session, SessionError, TurnRecord};
 /// Larger files are not kept, so changes to them cannot be reverted.
 const MAX_KEPT: usize = 4 * 1024 * 1024;
 
+/// How many files to write at once. Tests stop between batches, as a crash would.
+pub(crate) const BATCH: usize = if cfg!(test) { 1 } else { 64 };
+
 /// How many threads read the history. They mostly wait for the disk.
 const READERS: usize = 8;
 
@@ -174,6 +177,30 @@ impl Session {
             self.vault.write_state(&name, bytes)?;
         }
         Ok(())
+    }
+
+    /// As `keep`, for many versions.
+    pub(crate) fn keep_all(
+        &self,
+        versions: impl Iterator<Item = Result<Vec<u8>, VaultError>>,
+    ) -> Result<(), SessionError> {
+        let mut pending = Vec::new();
+        let mut size = 0;
+        for bytes in versions {
+            let bytes = bytes?;
+            let name = kept_name(&ContentHash::of(&bytes).to_string());
+            if bytes.len() > MAX_KEPT || self.vault.read_state(&name)?.as_ref() == Some(&bytes) {
+                continue;
+            }
+            size += bytes.len();
+            pending.push((name, bytes));
+            if pending.len() >= BATCH || size > 4 * MAX_KEPT {
+                self.vault.write_state_all(&pending)?;
+                pending.clear();
+                size = 0;
+            }
+        }
+        Ok(self.vault.write_state_all(&pending)?)
     }
 
     /// Keeps what another program's changes replaced, if it is known.

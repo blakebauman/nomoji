@@ -4,6 +4,8 @@ allow-expect-in-tests = true
 disallowed-methods = [
   { path = "nomoji_vault::Vault::create", reason = "only `turn` writes", allow-invalid = true },
   { path = "nomoji_vault::Vault::replace", reason = "only `turn` writes", allow-invalid = true },
+  { path = "nomoji_vault::Vault::write_all", reason = "only `turn` writes", allow-invalid = true },
+  { path = "nomoji_vault::Vault::write_state_all", reason = "only `turn` writes", allow-invalid = true },
   { path = "nomoji_vault::Vault::rename", reason = "only `turn` writes", allow-invalid = true },
   { path = "nomoji_vault::Vault::create_folder", reason = "only `turn` writes", allow-invalid = true },
   { path = "nomoji_vault::Vault::trash", reason = "only `turn` writes", allow-invalid = true },

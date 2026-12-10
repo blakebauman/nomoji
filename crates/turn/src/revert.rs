@@ -1,6 +1,6 @@
 //! Undoing a turn.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use nomoji_vault::{ContentHash, VaultError, VaultPath};
 
@@ -74,23 +74,14 @@ pub enum Resolution {
     Text(String),
 }
 
-/// Something to do to the disk.
-enum Write {
-    Trash(VaultPath),
-    Rename(VaultPath, VaultPath),
-    Create(VaultPath, Vec<u8>),
-    Replace(VaultPath, Vec<u8>, ContentHash),
-}
-
-impl Write {
-    /// The file it leaves, or removes.
-    fn path(&self) -> &VaultPath {
-        let (Self::Trash(path)
-        | Self::Rename(_, path)
-        | Self::Create(path, _)
-        | Self::Replace(path, ..)) = self;
-        path
-    }
+/// What to do to the disk, in order.
+#[derive(Default)]
+struct Writes {
+    trash: Vec<VaultPath>,
+    /// From and to.
+    rename: Vec<(VaultPath, VaultPath)>,
+    /// New files, and those to replace if they hold what is expected.
+    content: Vec<(VaultPath, Vec<u8>, Option<ContentHash>)>,
 }
 
 impl Session {
@@ -227,8 +218,7 @@ impl Session {
         }
         self.end_turn()?;
 
-        // Make room first, then move, then write.
-        let (mut trashes, mut renames, mut writes) = (Vec::new(), Vec::new(), Vec::new());
+        let mut writes = Writes::default();
         for file in plan.files {
             let step = match file.step {
                 RevertStep::Conflict { to, earlier, .. } => match resolutions.get(&file.path) {
@@ -246,110 +236,105 @@ impl Session {
             match step {
                 // No conflicts are left by now.
                 RevertStep::Nothing | RevertStep::Unavailable | RevertStep::Conflict { .. } => {}
-                RevertStep::Trash => trashes.push(Write::Trash(path)),
+                RevertStep::Trash => writes.trash.push(path),
                 RevertStep::Restore { to, content } => match (current, content) {
-                    (None, Some(content)) => writes.push(Write::Create(to, content)),
+                    (None, Some(content)) => writes.content.push((to, content, None)),
                     (None, None) => {}
                     (Some(current), content) => {
                         if to != path {
-                            renames.push(Write::Rename(path, to.clone()));
+                            writes.rename.push((path, to.clone()));
                         }
                         if let Some(content) = content.filter(|c| ContentHash::of(c) != current) {
-                            writes.push(Write::Replace(to, content, current));
+                            writes.content.push((to, content, Some(current)));
                         }
                     }
                 },
             }
         }
-        let skipped = self.write_revert(&plan.turn, trashes, renames, writes)?;
+        let skipped = self.write_revert(&plan.turn, &writes)?;
         if skipped.is_empty() {
             self.mark_reverted(&plan.turn)?;
         }
         Ok(skipped)
     }
 
+    /// Returns the files that could not be written.
     fn write_revert(
         &mut self,
         turn: &str,
-        trashes: Vec<Write>,
-        renames: Vec<Write>,
-        writes: Vec<Write>,
+        writes: &Writes,
     ) -> Result<Vec<VaultPath>, SessionError> {
-        let moving: Vec<_> = trashes.into_iter().chain(renames).collect();
         let mut record = self.start_turn(self.human.clone());
         record.reverts = Some(turn.to_owned());
         // Where each file that will have moved is now.
-        let mut sources = BTreeMap::new();
-        for write in &moving {
-            match write {
-                Write::Trash(path) => {
-                    self.check_writable(path)?;
-                    let bytes = self.vault.read(path)?;
-                    self.keep(&bytes)?;
-                    let version = FileVersion::of(&bytes);
-                    record.set_change(Change::deleted(path, (version, Some(&bytes))));
-                }
-                Write::Rename(from, to) => {
-                    self.check_writable(from)?;
-                    let version = FileVersion::of(&self.vault.read(from)?);
-                    record.set_change(Change::renamed(from, to, version));
-                    sources.insert(to.clone(), from.clone());
-                }
-                Write::Create(..) | Write::Replace(..) => {}
-            }
+        let sources: BTreeMap<_, _> = writes.rename.iter().map(|(from, to)| (to, from)).collect();
+        let source = |path| sources.get(path).copied().unwrap_or(path);
+
+        let replaced = writes.content.iter().filter(|(.., expected)| expected.is_some());
+        let leaving = writes.trash.iter().chain(replaced.map(|(path, ..)| source(path)));
+        let leaving: Vec<_> = leaving.collect();
+        for path in leaving.iter().copied().chain(writes.rename.iter().map(|(from, _)| from)) {
+            self.check_writable(path)?;
+        }
+        self.keep_all(leaving.iter().map(|path| self.vault.read(path)))?;
+
+        for path in &writes.trash {
+            let bytes = self.vault.read(path)?;
+            record.set_change(Change::deleted(path, (FileVersion::of(&bytes), Some(&bytes))));
+        }
+        for (from, to) in &writes.rename {
+            let version = FileVersion::of(&self.vault.read(from)?);
+            record.set_change(Change::renamed(from, to, version));
         }
         let only_moved = record.clone();
-        for write in &writes {
-            let change = match write {
-                Write::Create(path, content) => Change::created(path, content),
-                Write::Replace(path, content, _) => {
-                    let source = sources.get(path).unwrap_or(path);
-                    self.check_writable(source)?;
-                    let before = self.vault.read(source)?;
-                    self.keep(&before)?;
-                    if source == path {
-                        Change::modified(path, &before, content)
-                    } else {
-                        Change::renamed_and_modified(source, path, &before, content)
-                    }
+        for (path, content, expected) in &writes.content {
+            let from = source(path);
+            record.set_change(match expected {
+                None => Change::created(path, content),
+                Some(_) if from == path => Change::modified(path, &self.vault.read(path)?, content),
+                Some(_) => {
+                    Change::renamed_and_modified(from, path, &self.vault.read(from)?, content)
                 }
-                Write::Trash(_) | Write::Rename(..) => continue,
-            };
-            // A file can be created where one is about to be moved from.
-            record.set_change(change);
+            });
         }
 
+        // Make room, then move, then write.
+        let mut moved = only_moved;
         let mut skipped = Vec::new();
-        for (writes, intended, previous) in
-            [(moving, only_moved.clone(), None), (writes, record.clone(), Some(only_moved.clone()))]
-        {
-            if writes.is_empty() {
-                continue;
-            }
+        if !moved.changes.is_empty() {
             self.before_write();
-            // What was skipped earlier did not happen.
-            let happened =
-                |change: &Change| !skipped.iter().any(|p: &VaultPath| *p.as_str() == change.path);
-            let mut intended = intended;
-            intended.changes.retain(happened);
-            let previous = previous.map(|mut previous| {
-                previous.changes.retain(happened);
-                previous
-            });
-            if !intended.changes.is_empty() {
-                self.begin(&intended, previous.as_ref())?;
-            }
-            for write in &writes {
+            self.begin(&moved, None)?;
+            for path in &writes.trash {
                 self.before_write();
-                if self.write_one(write).is_err() {
-                    let path = write.path();
-                    record.changes.retain(|change| change.path != path.as_str());
-                    if matches!(write, Write::Replace(..)) {
-                        let moved = only_moved.changes.iter().find(|c| c.path == path.as_str());
-                        record.changes.extend(moved.cloned());
-                    }
+                if self.trash_one(path).is_err() {
                     skipped.push(path.clone());
                 }
+            }
+            for (from, to) in &writes.rename {
+                self.before_write();
+                if self.move_one(from, to).is_err() {
+                    skipped.push(to.clone());
+                }
+            }
+            // What failed did not happen.
+            let failed: HashSet<_> = skipped.iter().map(VaultPath::as_str).collect();
+            moved.changes.retain(|change| !failed.contains(change.path.as_str()));
+            record.changes.retain(|change| !failed.contains(change.path.as_str()));
+        }
+        let content: Vec<_> = writes
+            .content
+            .iter()
+            .filter(|(path, ..)| !skipped.contains(path))
+            .map(|(path, bytes, expected)| (path.clone(), &bytes[..], *expected))
+            .collect();
+        if !content.is_empty() {
+            self.before_write();
+            self.begin(&record, Some(&moved))?;
+            for path in self.write_all(&content) {
+                record.changes.retain(|change| change.path != path.as_str());
+                let moved = moved.changes.iter().find(|change| change.path == path.as_str());
+                record.changes.extend(moved.cloned());
+                skipped.push(path);
             }
         }
         self.before_write();
@@ -361,33 +346,21 @@ impl Session {
         Ok(skipped)
     }
 
-    fn write_one(&mut self, write: &Write) -> Result<(), SessionError> {
-        match write {
-            Write::Trash(path) => {
-                self.vault.trash(path, self.trash)?;
-                self.base.remove(&self.vault, path);
-                self.drop_lease(path);
-                self.changed.insert(path.clone());
-            }
-            Write::Rename(from, to) => {
-                self.vault.rename(from, to)?;
-                self.base.rename(from, to);
-                self.move_lease(from, to);
-                // Only tidying up.
-                let _ = self.vault.remove_empty_folders(from.folder());
-                self.changed.extend([from.clone(), to.clone()]);
-            }
-            Write::Create(path, content) => {
-                self.vault.create(path, content)?;
-                self.base.put(&self.vault, path, content);
-                self.changed.insert(path.clone());
-            }
-            Write::Replace(path, content, expected) => {
-                self.vault.replace(path, content, *expected)?;
-                self.base.put(&self.vault, path, content);
-                self.changed.insert(path.clone());
-            }
-        }
+    fn trash_one(&mut self, path: &VaultPath) -> Result<(), VaultError> {
+        self.vault.trash(path, self.trash)?;
+        self.base.remove(&self.vault, path);
+        self.drop_lease(path);
+        self.changed.insert(path.clone());
+        Ok(())
+    }
+
+    fn move_one(&mut self, from: &VaultPath, to: &VaultPath) -> Result<(), VaultError> {
+        self.vault.rename(from, to)?;
+        self.base.rename(from, to);
+        self.move_lease(from, to);
+        // Only tidying up.
+        let _ = self.vault.remove_empty_folders(from.folder());
+        self.changed.extend([from.clone(), to.clone()]);
         Ok(())
     }
 
@@ -659,6 +632,8 @@ mod tests {
         assert_eq!(f.conflicts(&renamed), [Conflict::Deleted]);
         f.revert(&renamed, &Resolution::Earlier).unwrap();
         assert_eq!(f.read("c.md").as_deref(), Some("b\n"));
+        let plan = f.session.plan_revert(&created).unwrap();
+        assert_eq!(plan.files[0].step, RevertStep::Nothing);
         f.undo(&created);
         assert_eq!(f.conflicts(&edited), [Conflict::Replaced]);
         f.revert(&edited, &Resolution::Keep).unwrap();

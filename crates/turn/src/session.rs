@@ -4,13 +4,14 @@ use std::io;
 use std::path::Path;
 
 use jiff::{SignedDuration, ZonedDateTime};
-use nomoji_vault::{ContentHash, EntryKind, Vault, VaultError, VaultPath};
+use nomoji_vault::{ContentHash, EntryKind, FileWrite, Vault, VaultError, VaultPath};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use ulid::Ulid;
 
 use crate::base::Base;
 use crate::governor::Governor;
+use crate::history::BATCH;
 use crate::record::{FileVersion, RecordError, format_time};
 use crate::review::Reviews;
 use crate::{Actor, Change, InvalidTransition, Refusal, TurnRecord, TurnState};
@@ -386,7 +387,6 @@ impl Session {
             if ContentHash::of(&before) != *expected {
                 return Err(VaultError::Stale(path.clone()).into());
             }
-            self.keep(&before)?;
             let change = match moved(path) {
                 Some(target) => {
                     Change::renamed_and_modified(path, &target, &before, content.as_bytes())
@@ -395,6 +395,7 @@ impl Session {
             };
             changes.push(change);
         }
+        self.keep_all(edits.iter().map(|edit| self.vault.read(&edit.path)))?;
 
         let mut record = self.start_turn(self.human.clone());
         for (source, target) in &moves {
@@ -424,14 +425,14 @@ impl Session {
             changes.into_iter().for_each(|change| record.set_change(change));
             self.before_write();
             self.begin(&record, Some(&only_moved))?;
-            for Edit { path, expected, content } in edits {
-                let path = moved(path).unwrap_or_else(|| path.clone());
-                self.before_write();
-                if self.vault.replace(&path, content.as_bytes(), *expected).is_ok() {
-                    self.base.put(&self.vault, &path, content.as_bytes());
-                    self.changed.insert(path);
-                    continue;
-                }
+            let edits: Vec<_> = edits
+                .iter()
+                .map(|edit| {
+                    let path = moved(&edit.path).unwrap_or_else(|| edit.path.clone());
+                    (path, edit.content.as_bytes(), Some(edit.expected))
+                })
+                .collect();
+            for path in self.write_all(&edits) {
                 record.changes.retain(|change| change.path != path.as_str());
                 let earlier = only_moved.changes.iter().find(|change| change.path == path.as_str());
                 record.changes.extend(earlier.cloned());
@@ -445,6 +446,31 @@ impl Session {
             self.complete(&mut record)?;
         }
         Ok(skipped)
+    }
+
+    /// Creates files, or replaces ones that hold what is expected. Returns those that failed.
+    pub(crate) fn write_all(
+        &mut self,
+        writes: &[(VaultPath, &[u8], Option<ContentHash>)],
+    ) -> Vec<VaultPath> {
+        let mut failed = Vec::new();
+        for batch in writes.chunks(BATCH) {
+            self.before_write();
+            let files: Vec<_> = batch
+                .iter()
+                .map(|(path, bytes, expected)| FileWrite { path, bytes, expected: *expected })
+                .collect();
+            let results = self.vault.write_all(&files);
+            for ((path, bytes, _), result) in batch.iter().zip(results) {
+                if result.is_ok() {
+                    self.base.put(&self.vault, path, bytes);
+                    self.changed.insert(path.clone());
+                } else {
+                    failed.push(path.clone());
+                }
+            }
+        }
+        failed
     }
 
     /// Where tests stop, as a crash would.
@@ -462,12 +488,9 @@ impl Session {
         // End the turn first, so that the deletion starts from its result.
         self.end_turn()?;
         let files = self.writable_files(path)?;
-        for file in &files {
-            // Reading one that is only in cloud storage would download it.
-            if self.vault.find(file).is_some_and(|entry| !entry.online_only) {
-                self.keep(&self.vault.read(file)?)?;
-            }
-        }
+        // Reading one that is only in cloud storage would download it.
+        let here = |file: &&VaultPath| self.vault.find(file).is_some_and(|e| !e.online_only);
+        self.keep_all(files.iter().filter(here).map(|file| self.vault.read(file)))?;
         let changes = files.iter().filter_map(|file| self.base.deletion(&self.vault, file));
         let (changes, trash) = (changes.collect(), self.trash);
         self.single_turn(changes, |vault, base| {
