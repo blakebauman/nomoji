@@ -832,11 +832,17 @@ mod tests {
             match *step {
                 Step::AgentStart if agent.is_none() => {
                     let request = TurnRequest {
+                        gates: crate::Gates::NONE,
                         actor: crate::Actor::Agent("a".into()),
                         read: Vec::new(),
                         write: vec![Glob::new("**").unwrap()],
                         intent: String::new(),
-                        budget: Budget { files: 99, bytes: 9999, time: jiff::SignedDuration::MAX },
+                        budget: Budget {
+                            files: 99,
+                            bytes: 9999,
+                            time: jiff::SignedDuration::MAX,
+                            tokens: None,
+                        },
                         replies_to: None,
                     };
                     self.session.request_turn(request, false).unwrap();

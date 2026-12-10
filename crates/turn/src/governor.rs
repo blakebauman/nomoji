@@ -12,6 +12,7 @@ use thiserror::Error;
 
 use crate::memo::Memo;
 use crate::record::{FileVersion, format_time};
+use crate::review::removes_lines_of;
 use crate::{Actor, Change, Edit, Glob, Op, Session, SessionError, TurnRecord, TurnState};
 
 /// Why the governor refused something.
@@ -37,6 +38,16 @@ pub enum Refusal {
     NameUsed(VaultPath),
     #[error("a turn needs a memo that says what was done")]
     MemoRequired,
+    #[error("agents can only use notes, and {0} is not one")]
+    NotNote(VaultPath),
+    #[error("there is no note called {0}")]
+    NoSuchNote(VaultPath),
+    #[error("too many changes are waiting for approval")]
+    TooManyWaiting,
+    #[error("nothing is waiting for approval as {0}")]
+    NotWaiting(u64),
+    #[error("the user said no{}", if .0.is_empty() { String::new() } else { format!(": {}", .0) })]
+    Denied(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -45,6 +56,8 @@ pub enum Limit {
     Files(usize),
     #[error("{0} bytes")]
     Bytes(u64),
+    #[error("{0} tokens")]
+    Tokens(u64),
 }
 
 /// The most that a turn may do.
@@ -54,6 +67,31 @@ pub struct Budget {
     /// Counts all that is written, even if it is later replaced.
     pub bytes: u64,
     pub time: SignedDuration,
+    /// For agents whose use of a model NOMOJI can count.
+    pub tokens: Option<u64>,
+}
+
+/// What an agent needs the user's approval for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gates {
+    /// Each turn as a whole.
+    pub turns: bool,
+    /// Deleting a note that its turn did not create.
+    pub deletes: bool,
+    /// Moving more than a few notes.
+    pub moves: bool,
+    /// Changing or removing lines that a human may have written.
+    pub overwrites: bool,
+}
+
+impl Gates {
+    pub const NONE: Self = Self { turns: false, deletes: false, moves: false, overwrites: false };
+}
+
+impl Default for Gates {
+    fn default() -> Self {
+        Self { turns: false, deletes: true, moves: true, overwrites: true }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +102,7 @@ pub struct TurnRequest {
     pub write: Vec<Glob>,
     pub intent: String,
     pub budget: Budget,
+    pub gates: Gates,
     /// The turn that the user replied to with this intent.
     pub replies_to: Option<String>,
 }
@@ -77,22 +116,59 @@ pub enum Grant {
     Waiting(u64),
 }
 
+/// What became of a change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use]
+pub enum Wrote {
+    Done,
+    /// It needs the user's approval. Pass this to [`Session::poll_write`].
+    Waiting(u64),
+}
+
+/// Something that the user has yet to decide.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Approval {
+    pub ticket: u64,
+    pub actor: Actor,
+    pub wants: Wants,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Wants {
+    Turn { scope: Vec<String>, intent: String },
+    Change { turn: String, change: Change },
+}
+
 /// One thing an agent does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentWrite {
-    Create { path: VaultPath, content: String },
+    Create {
+        path: VaultPath,
+        content: String,
+    },
     Edit(Edit),
-    Move { from: VaultPath, to: VaultPath },
-    Delete { path: VaultPath },
+    /// Updates links to a note that moved. Never needs approval.
+    Relink(Edit),
+    Move {
+        from: VaultPath,
+        to: VaultPath,
+    },
+    Delete {
+        path: VaultPath,
+    },
 }
 
 #[derive(Default)]
 pub(crate) struct Governor {
     active: Vec<AgentTurn>,
     /// Oldest first.
-    waiting: Vec<(u64, TurnRequest)>,
-    /// Requests that were granted after waiting, until whoever asked hears of it.
-    granted: Vec<(u64, String)>,
+    waiting: Vec<Waiting>,
+    /// Requests that were granted or denied after waiting, until whoever asked hears of it.
+    answered: Vec<(u64, Result<String, Refusal>)>,
+    /// Changes that wait for approval.
+    changes: Vec<WaitingChange>,
+    /// Those that were decided, until whoever asked hears of it.
+    decided: Vec<DecidedChange>,
     last_ticket: u64,
 }
 
@@ -101,7 +177,44 @@ struct AgentTurn {
     record: TurnRecord,
     deadline: ZonedDateTime,
     bytes: u64,
+    tokens: u64,
+    /// Since when changes have been waiting for approval. Its clock stops meanwhile.
+    paused: Option<Timestamp>,
 }
+
+struct Waiting {
+    ticket: u64,
+    request: TurnRequest,
+    /// It needs approval before it can even wait in line.
+    unapproved: bool,
+}
+
+struct WaitingChange {
+    ticket: u64,
+    turn: String,
+    write: AgentWrite,
+    /// What it would do.
+    step: Change,
+}
+
+struct DecidedChange {
+    ticket: u64,
+    turn: String,
+    result: Result<(), SessionError>,
+}
+
+/// A change that has been checked.
+struct Prepared {
+    before: TurnRecord,
+    after: TurnRecord,
+    step: Change,
+    /// All that the turn will have written.
+    bytes: u64,
+}
+
+/// How many notes an agent can move in a turn without approval.
+const FEW_MOVES: usize = 3;
+const MAX_WAITING: usize = 20;
 
 /// The ids of the agents' turns that have not ended.
 const ACTIVE: &str = "agent-turns.json";
@@ -124,16 +237,13 @@ impl Session {
         }
         self.tick()?;
         let active = self.governor.active.iter().map(|turn| &turn.request);
-        let waiting = self.governor.waiting.iter().map(|(_, request)| request);
+        let waiting = self.governor.waiting.iter().filter(|w| !w.unapproved).map(|w| &w.request);
         let busy = active.chain(waiting).find_map(|held| Some((held, overlap(held, &request)?)));
+        let unapproved = request.gates.turns;
         match busy {
-            None => Ok(Grant::Granted(self.grant(request)?)),
-            Some(_) if wait => {
-                self.governor.last_ticket += 1;
-                let ticket = self.governor.last_ticket;
-                self.governor.waiting.push((ticket, request));
-                Ok(Grant::Waiting(ticket))
-            }
+            None if !unapproved => Ok(Grant::Granted(self.grant(request)?)),
+            None => Ok(Grant::Waiting(self.wait(request, unapproved))),
+            Some(_) if wait => Ok(Grant::Waiting(self.wait(request, unapproved))),
             Some((held, scope)) => {
                 let (actor, scope) = (held.actor.clone(), scope.clone());
                 Err(Refusal::ScopeBusy { actor, scope }.into())
@@ -141,22 +251,141 @@ impl Session {
         }
     }
 
-    /// Whether a request that was waiting has been granted. `None` if it was not waiting, or this
-    /// has already said so.
+    fn wait(&mut self, request: TurnRequest, unapproved: bool) -> u64 {
+        self.governor.last_ticket += 1;
+        let ticket = self.governor.last_ticket;
+        self.governor.waiting.push(Waiting { ticket, request, unapproved });
+        if unapproved {
+            self.history_version += 1;
+        }
+        ticket
+    }
+
+    /// Whether a request that was waiting has been granted. Fails if the user denied it. `None` if
+    /// it was not waiting, or this has already said so.
     pub fn poll_turn(&mut self, ticket: u64) -> Result<Option<Grant>, SessionError> {
         self.tick()?;
-        let granted = &mut self.governor.granted;
-        if let Some(index) = granted.iter().position(|(other, _)| *other == ticket) {
-            return Ok(Some(Grant::Granted(granted.remove(index).1)));
+        let answered = &mut self.governor.answered;
+        if let Some(index) = answered.iter().position(|(other, _)| *other == ticket) {
+            return Ok(Some(Grant::Granted(answered.remove(index).1?)));
         }
-        let waiting = self.governor.waiting.iter().any(|(other, _)| *other == ticket);
+        let waiting = self.governor.waiting.iter().any(|waiting| waiting.ticket == ticket);
         Ok(waiting.then_some(Grant::Waiting(ticket)))
     }
 
     /// Withdraws a request that is waiting.
     pub fn cancel_request(&mut self, ticket: u64) -> Result<(), SessionError> {
-        self.governor.waiting.retain(|(other, _)| *other != ticket);
+        self.governor.waiting.retain(|waiting| waiting.ticket != ticket);
+        self.history_version += 1;
         self.tick()
+    }
+
+    /// What the user has yet to decide, oldest first.
+    pub fn approvals(&self) -> Vec<Approval> {
+        let Governor { waiting, changes, .. } = &self.governor;
+        let turns = waiting.iter().filter(|waiting| waiting.unapproved).map(|waiting| {
+            let TurnRequest { actor, write, intent, .. } = &waiting.request;
+            let scope = write.iter().map(ToString::to_string).collect();
+            let wants = Wants::Turn { scope, intent: intent.clone() };
+            Approval { ticket: waiting.ticket, actor: actor.clone(), wants }
+        });
+        let changes = changes.iter().filter_map(|waiting| {
+            let active = &self.governor.active[self.agent_turn(&waiting.turn).ok()?];
+            let wants = Wants::Change { turn: waiting.turn.clone(), change: waiting.step.clone() };
+            Some(Approval { ticket: waiting.ticket, actor: active.request.actor.clone(), wants })
+        });
+        let mut all: Vec<_> = turns.chain(changes).collect();
+        all.sort_by_key(|approval| approval.ticket);
+        all
+    }
+
+    /// Approves what an agent asked for, and for a change, any others like it in its turn if `all`.
+    /// Fails if the human is editing the note. It can then be approved later.
+    pub fn approve(&mut self, ticket: u64, all: bool) -> Result<(), SessionError> {
+        self.tick()?;
+        if let Some(waiting) = self.governor.waiting.iter_mut().find(|w| w.ticket == ticket) {
+            waiting.unapproved = false;
+            self.history_version += 1;
+            return self.tick();
+        }
+        let index = self.waiting_change(ticket)?;
+        let WaitingChange { turn, write, step, .. } = &self.governor.changes[index];
+        let (turn, write, step) = (turn.clone(), write.clone(), step.clone());
+        let result = self.make_approved(&turn, &write, &step);
+        if matches!(result, Err(SessionError::LeaseHeld { .. })) {
+            return result;
+        }
+        if all {
+            let active = self.agent_turn(&turn)?;
+            let gates = &mut self.governor.active[active].request.gates;
+            match write {
+                AgentWrite::Delete { .. } => gates.deletes = false,
+                AgentWrite::Move { .. } => gates.moves = false,
+                _ => gates.overwrites = false,
+            }
+        }
+        // The agent hears of it, and the user sees that nothing happened.
+        self.decide(index, result);
+        Ok(())
+    }
+
+    /// Denies what an agent asked for.
+    pub fn deny(&mut self, ticket: u64, reason: &str) -> Result<(), SessionError> {
+        self.tick()?;
+        let denied = Refusal::Denied(reason.trim().to_owned());
+        let Governor { waiting, answered, .. } = &mut self.governor;
+        if let Some(index) = waiting.iter().position(|w| w.ticket == ticket && w.unapproved) {
+            waiting.remove(index);
+            answered.push((ticket, Err(denied)));
+            self.history_version += 1;
+            return Ok(());
+        }
+        let index = self.waiting_change(ticket)?;
+        self.decide(index, Err(denied.into()));
+        Ok(())
+    }
+
+    fn waiting_change(&self, ticket: u64) -> Result<usize, SessionError> {
+        let found = self.governor.changes.iter().position(|waiting| waiting.ticket == ticket);
+        found.ok_or_else(|| Refusal::NotWaiting(ticket).into())
+    }
+
+    fn decide(&mut self, index: usize, result: Result<(), SessionError>) {
+        let now = (self.clock)().timestamp();
+        let WaitingChange { ticket, turn, .. } = self.governor.changes.remove(index);
+        let more = self.governor.changes.iter().any(|waiting| waiting.turn == turn);
+        if !more
+            && let Some(active) = self.governor.active.iter_mut().find(|t| t.record.turn == turn)
+            && let Some(paused) = active.paused.take()
+        {
+            let waited = now.duration_since(paused).max(SignedDuration::ZERO);
+            active.deadline = later(&active.deadline, waited);
+        }
+        self.governor.decided.push(DecidedChange { ticket, turn, result });
+        self.history_version += 1;
+    }
+
+    /// Whether a change that was waiting has been made. Fails if it was denied, or could not be
+    /// made.
+    pub fn poll_write(&mut self, ticket: u64) -> Result<Wrote, SessionError> {
+        self.tick()?;
+        if let Some(index) = self.governor.decided.iter().position(|d| d.ticket == ticket) {
+            return self.governor.decided.remove(index).result.map(|()| Wrote::Done);
+        }
+        self.waiting_change(ticket).map(|_| Wrote::Waiting(ticket))
+    }
+
+    /// Counts a model's use by a turn. Fails once it has used more than it may.
+    pub fn spend_tokens(&mut self, turn: &str, tokens: u64) -> Result<(), SessionError> {
+        let index = self.agent_turn(turn)?;
+        let active = &mut self.governor.active[index];
+        active.tokens = active.tokens.saturating_add(tokens);
+        match active.request.budget.tokens {
+            Some(most) if active.tokens > most => {
+                Err(Refusal::OverBudget(Limit::Tokens(most)).into())
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The agents' turns that have not ended.
@@ -167,24 +396,27 @@ impl Session {
     /// Ends the turns that are out of time, and grants those that can now begin. Call regularly.
     pub fn tick(&mut self) -> Result<(), SessionError> {
         let now = (self.clock)();
-        let late = |turn: &&AgentTurn| now.timestamp() >= turn.deadline.timestamp();
+        let late = |turn: &&AgentTurn| {
+            turn.paused.is_none() && now.timestamp() >= turn.deadline.timestamp()
+        };
         let late: Vec<_> =
             self.governor.active.iter().filter(late).map(|turn| turn.record.turn.clone()).collect();
         for turn in late {
             self.end_agent_turn(&turn, TurnState::Abandoned, Some("It ran out of time."))?;
         }
         let mut index = 0;
-        while let Some((ticket, request)) = self.governor.waiting.get(index) {
-            let ahead = self.governor.waiting[..index].iter().map(|(_, request)| request);
+        while let Some(Waiting { ticket, request, unapproved }) = self.governor.waiting.get(index) {
+            let ahead = self.governor.waiting[..index].iter().filter(|w| !w.unapproved);
+            let ahead = ahead.map(|waiting| &waiting.request);
             let active = self.governor.active.iter().map(|turn| &turn.request);
-            if active.chain(ahead).any(|held| overlap(held, request).is_some()) {
+            if *unapproved || active.chain(ahead).any(|held| overlap(held, request).is_some()) {
                 index += 1;
                 continue;
             }
             let (ticket, request) = (*ticket, request.clone());
             let turn = self.grant(request)?;
             self.governor.waiting.remove(index);
-            self.governor.granted.push((ticket, turn));
+            self.governor.answered.push((ticket, Ok(turn)));
         }
         Ok(())
     }
@@ -204,13 +436,17 @@ impl Session {
         record.replies_to = request.replies_to.clone();
         // Nothing happens in between, so there is no reason to write it down.
         record.state = record.state.transition(TurnState::Active)?;
-        // This much time is as good as forever.
-        let deadline = now
-            .checked_add(request.budget.time)
-            .unwrap_or_else(|_| Timestamp::MAX.to_zoned_datetime(TimeZone::UTC));
+        let deadline = later(&now, request.budget.time);
         let id = record.turn.clone();
         self.store(&record)?;
-        self.governor.active.push(AgentTurn { request, record, deadline, bytes: 0 });
+        self.governor.active.push(AgentTurn {
+            request,
+            record,
+            deadline,
+            bytes: 0,
+            tokens: 0,
+            paused: None,
+        });
         self.save_active()?;
         Ok(id)
     }
@@ -231,6 +467,7 @@ impl Session {
     /// Fails unless the turn may read `path`.
     pub fn check_readable(&mut self, turn: &str, path: &VaultPath) -> Result<(), SessionError> {
         self.tick()?;
+        self.check_note(path)?;
         let TurnRequest { read, write, .. } = &self.governor.active[self.agent_turn(turn)?].request;
         match read.iter().chain(write).any(|glob| glob.matches(path)) {
             true => Ok(()),
@@ -238,18 +475,116 @@ impl Session {
         }
     }
 
-    /// Makes a change as part of an agent's turn.
-    pub fn write_as(&mut self, turn: &str, write: &AgentWrite) -> Result<(), SessionError> {
+    /// Makes a change as part of an agent's turn, or has it wait for approval.
+    pub fn write_as(&mut self, turn: &str, write: &AgentWrite) -> Result<Wrote, SessionError> {
         self.tick()?;
-        self.record_outside()?;
         let index = self.agent_turn(turn)?;
-        let paths = match write {
-            AgentWrite::Create { path, .. } | AgentWrite::Delete { path } => vec![path],
-            AgentWrite::Edit(Edit { path, .. }) => vec![path],
-            AgentWrite::Move { from, to } => vec![from, to],
+        let prepared = self.prepare(index, write)?;
+        if self.needs_approval(index, write, &prepared)? {
+            let waiting = self.governor.changes.iter().filter(|waiting| waiting.turn == turn);
+            if waiting.count() >= MAX_WAITING {
+                return Err(Refusal::TooManyWaiting.into());
+            }
+            self.governor.last_ticket += 1;
+            let ticket = self.governor.last_ticket;
+            let (turn, write, step) = (turn.to_owned(), write.clone(), prepared.step);
+            self.governor.changes.push(WaitingChange { ticket, turn, write, step });
+            let now = (self.clock)().timestamp();
+            self.governor.active[index].paused.get_or_insert(now);
+            self.history_version += 1;
+            return Ok(Wrote::Waiting(ticket));
+        }
+        self.make(index, write, prepared)?;
+        Ok(Wrote::Done)
+    }
+
+    fn make_approved(
+        &mut self,
+        turn: &str,
+        write: &AgentWrite,
+        step: &Change,
+    ) -> Result<(), SessionError> {
+        let index = self.agent_turn(turn)?;
+        let prepared = self.prepare(index, write)?;
+        // The user approved what they saw.
+        if prepared.step != *step {
+            return Err(VaultError::Stale(write.paths()[0].clone()).into());
+        }
+        self.make(index, write, prepared)
+    }
+
+    fn needs_approval(
+        &mut self,
+        index: usize,
+        write: &AgentWrite,
+        Prepared { before, after, step, .. }: &Prepared,
+    ) -> Result<bool, SessionError> {
+        let gates = self.governor.active[index].request.gates;
+        Ok(match write {
+            AgentWrite::Create { .. } | AgentWrite::Relink(_) => false,
+            AgentWrite::Delete { path } => {
+                let created = position(before, path)
+                    .is_some_and(|index| before.changes[index].op == Op::Created);
+                gates.deletes && !created
+            }
+            AgentWrite::Move { .. } => {
+                let moved = |record: &TurnRecord| {
+                    record.changes.iter().filter(|change| change.op == Op::Renamed).count()
+                };
+                gates.moves && moved(after) > FEW_MOVES && moved(after) > moved(before)
+            }
+            AgentWrite::Edit(Edit { path, content, .. }) => {
+                gates.overwrites
+                    && step.before != step.after
+                    && self.overwrites(before, path, content)?
+            }
+        })
+    }
+
+    /// Whether `content` would change or remove lines that a human may have written: any that
+    /// were there before the turn, unless only agents have ever written to the note.
+    fn overwrites(
+        &mut self,
+        turn: &TurnRecord,
+        path: &VaultPath,
+        content: &str,
+    ) -> Result<bool, SessionError> {
+        let current = self.vault.read(path)?;
+        let current = String::from_utf8_lossy(&current);
+        let original = match position(turn, path).map(|index| &turn.changes[index]) {
+            Some(Change { op: Op::Created, .. }) => return Ok(false),
+            Some(Change { before: Some(before), .. }) => self.kept(&before.sha256),
+            _ => None,
         };
+        // If the original is not known, all that is there now counts.
+        let original = original.map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+        if !removes_lines_of(original.as_deref().unwrap_or(&current), &current, content) {
+            return Ok(false);
+        }
+        let turns = self.turns_of(path)?;
+        let agent = |record: &TurnRecord| matches!(record.actor, Actor::Agent(_));
+        let created = turns.last().is_some_and(|oldest| {
+            oldest.reverts.is_none() && oldest.changes.iter().any(|c| c.op == Op::Created)
+        });
+        Ok(!(created && turns.iter().all(agent)))
+    }
+
+    /// Checks a change, and works out what it would do.
+    fn prepare(&mut self, index: usize, write: &AgentWrite) -> Result<Prepared, SessionError> {
+        self.record_outside()?;
+        let paths = write.paths();
         for path in &paths {
             self.check_agent_write(index, path)?;
+        }
+        // On some disks other spellings lead to the same note, past checks of its name.
+        let existing = match write {
+            AgentWrite::Create { .. } => None,
+            _ => paths.first(),
+        };
+        if let Some(path) = existing
+            && self.vault.find(path).is_none()
+        {
+            return Err(Refusal::NoSuchNote((*path).clone()).into());
         }
         let AgentTurn { request, record, bytes, .. } = &self.governor.active[index];
         let Budget { files, bytes: most, .. } = request.budget;
@@ -266,7 +601,8 @@ impl Session {
                 after.changes.push(step.clone());
                 step
             }
-            AgentWrite::Edit(Edit { path, expected, content }) => {
+            AgentWrite::Edit(Edit { path, expected, content })
+            | AgentWrite::Relink(Edit { path, expected, content }) => {
                 let current = self.vault.read(path)?;
                 if ContentHash::of(&current) != *expected {
                     return Err(VaultError::Stale(path.clone()).into());
@@ -305,6 +641,15 @@ impl Session {
             return Err(Refusal::OverBudget(Limit::Files(files)).into());
         }
 
+        Ok(Prepared { before, after, step, bytes })
+    }
+
+    fn make(
+        &mut self,
+        index: usize,
+        write: &AgentWrite,
+        Prepared { before, after, step, bytes }: Prepared,
+    ) -> Result<(), SessionError> {
         self.before_write();
         self.begin_step(&after, &before, &step)?;
         self.before_write();
@@ -316,11 +661,12 @@ impl Session {
         self.before_write();
         let turn = &mut self.governor.active[index];
         (turn.record, turn.bytes) = (after, bytes);
-        self.changed.extend(paths.into_iter().cloned());
+        self.changed.extend(write.paths().into_iter().cloned());
         self.end_step()
     }
 
     fn check_agent_write(&mut self, index: usize, path: &VaultPath) -> Result<(), SessionError> {
+        self.check_note(path)?;
         if let Some(holder) = self.lease_holder(path) {
             return Err(SessionError::LeaseHeld { path: path.clone(), holder: holder.clone() });
         }
@@ -340,6 +686,15 @@ impl Session {
         let mut turns = self.turns()?.range((later, std::ops::Bound::Unbounded));
         if turns.any(|(_, record)| record.changes.iter().any(touches)) {
             return Err(Refusal::ChangedByOther(path.clone()).into());
+        }
+        Ok(())
+    }
+
+    /// Fails unless an agent may know of `path` at all. Hidden files can be programs' settings, and
+    /// some of those make programs run.
+    fn check_note(&self, path: &VaultPath) -> Result<(), SessionError> {
+        if !path.is_note() || path.is_hidden() {
+            return Err(Refusal::NotNote(path.clone()).into());
         }
         Ok(())
     }
@@ -395,7 +750,8 @@ impl Session {
                 self.vault.create(path, content.as_bytes())?;
                 self.base.put(&self.vault, path, content.as_bytes());
             }
-            AgentWrite::Edit(Edit { path, expected, content }) => {
+            AgentWrite::Edit(Edit { path, expected, content })
+            | AgentWrite::Relink(Edit { path, expected, content }) => {
                 self.vault.replace(path, content.as_bytes(), *expected)?;
                 self.base.put(&self.vault, path, content.as_bytes());
             }
@@ -445,6 +801,8 @@ impl Session {
         record.reason = reason.map(str::to_owned);
         self.store(&record)?;
         self.governor.active.remove(index);
+        self.governor.changes.retain(|waiting| waiting.turn != id);
+        self.governor.decided.retain(|decided| decided.turn != id);
         self.save_active()
     }
 
@@ -477,6 +835,21 @@ impl Session {
         let memo = self.vault.read_state(&self.turn(id)?.memo_name())?;
         Ok(memo.map(|memo| String::from_utf8_lossy(&memo).into_owned()))
     }
+}
+
+impl AgentWrite {
+    fn paths(&self) -> Vec<&VaultPath> {
+        match self {
+            Self::Create { path, .. } | Self::Delete { path } => vec![path],
+            Self::Edit(Edit { path, .. }) | Self::Relink(Edit { path, .. }) => vec![path],
+            Self::Move { from, to } => vec![from, to],
+        }
+    }
+}
+
+fn later(time: &ZonedDateTime, by: SignedDuration) -> ZonedDateTime {
+    // This much time is as good as forever.
+    time.checked_add(by).unwrap_or_else(|_| Timestamp::MAX.to_zoned_datetime(TimeZone::UTC))
 }
 
 fn position(record: &TurnRecord, path: &VaultPath) -> Option<usize> {
@@ -523,7 +896,8 @@ mod tests {
         session: Session,
     }
 
-    const BUDGET: Budget = Budget { files: 10, bytes: 1000, time: SignedDuration::from_hours(1) };
+    const BUDGET: Budget =
+        Budget { files: 10, bytes: 1000, time: SignedDuration::from_hours(1), tokens: None };
 
     fn remove(path: &Path) -> std::io::Result<()> {
         fs::remove_file(path)
@@ -540,6 +914,7 @@ mod tests {
             write: vec![Glob::new(scope).unwrap()],
             intent: "Tidy up".into(),
             budget: BUDGET,
+            gates: Gates::NONE,
             replies_to: None,
         }
     }
@@ -583,7 +958,7 @@ mod tests {
         }
 
         fn write(&mut self, turn: &str, write: &AgentWrite) {
-            self.session.write_as(turn, write).unwrap();
+            assert_eq!(self.session.write_as(turn, write).unwrap(), Wrote::Done);
         }
 
         fn changes(&self, turn: &str) -> Vec<(Op, String)> {
@@ -712,7 +1087,8 @@ mod tests {
     #[test]
     fn budgets_are_enforced_and_nothing_is_written() {
         let mut f = Fixture::new();
-        let budget = Budget { files: 2, bytes: 10, time: SignedDuration::from_hours(1) };
+        let budget =
+            Budget { files: 2, bytes: 10, time: SignedDuration::from_hours(1), tokens: None };
         let turn = f.start(TurnRequest { budget, ..request("a", "?.md") });
         f.write(&turn, &create("a.md", "12345"));
         f.write(&turn, &create("b.md", "1"));
@@ -825,6 +1201,180 @@ mod tests {
         f.session.vault.write_state(&record.memo_name(), b"memo").unwrap();
         let f = f.reopen();
         assert_eq!(f.session.turn(&turn).unwrap().state, TurnState::Completed);
+    }
+
+    fn gated(agent: &str, scope: &str) -> TurnRequest {
+        TurnRequest { gates: Gates::default(), ..request(agent, scope) }
+    }
+
+    impl Fixture {
+        fn ask(&mut self, turn: &str, write: &AgentWrite) -> u64 {
+            match self.session.write_as(turn, write).unwrap() {
+                Wrote::Waiting(ticket) => ticket,
+                Wrote::Done => panic!("done: {write:?}"),
+            }
+        }
+
+        fn poll(&mut self, ticket: u64) -> Result<Wrote, String> {
+            self.session.poll_write(ticket).map_err(|error| error.to_string())
+        }
+    }
+
+    #[test]
+    fn agents_reach_only_notes_by_their_own_names() {
+        let mut f = Fixture::new();
+        f.session.create_note(&path("Note.md"), "x").unwrap();
+        f.session.create_note(&path("Open.md"), "x").unwrap();
+        f.session.open_note(&path("Open.md")).unwrap();
+        fs::write(f.dir.path().join("image.png"), "x").unwrap();
+        let turn = f.start(request("a", "**"));
+        for write in [
+            create(".git/hooks/pre-commit", ""),
+            create(".git/hooks/x.md", ""),
+            create("run.sh", ""),
+            delete("image.png"),
+            rename("Note.md", "note.sh"),
+        ] {
+            assert!(matches!(f.refusal(&turn, &write), Refusal::NotNote(_)), "{write:?}");
+        }
+        for name in [".env", ".obsidian/x.md", "image.png"] {
+            assert!(f.session.check_readable(&turn, &path(name)).is_err(), "{name}");
+        }
+        let refusal = f.refusal(&turn, &edit("note.md", "x", "y"));
+        assert_eq!(refusal, Refusal::NoSuchNote(path("note.md")));
+        let error = f.session.write_as(&turn, &edit("open.md", "x", "y")).unwrap_err();
+        assert!(matches!(error, SessionError::LeaseHeld { .. }));
+    }
+
+    #[test]
+    fn destructive_changes_wait_for_approval() {
+        let mut f = Fixture::new();
+        f.session.create_note(&path("a.md"), "one\ntwo\n").unwrap();
+        f.session.create_note(&path("b.md"), "b").unwrap();
+        let turn = f.start(gated("a", "**"));
+        // Only adds.
+        f.write(&turn, &edit("a.md", "one\ntwo\n", "zero\none\ntwo\nthree\n"));
+        // Changes what the turn itself wrote.
+        f.write(&turn, &edit("a.md", "zero\none\ntwo\nthree\n", "one\ntwo\n3\n"));
+        let ticket = f.ask(&turn, &edit("a.md", "one\ntwo\n3\n", "one\n3\n"));
+        let delete_b = f.ask(&turn, &delete("b.md"));
+        assert_eq!(f.poll(ticket), Ok(Wrote::Waiting(ticket)));
+        let waiting: Vec<_> = f.session.approvals().iter().map(|a| a.ticket).collect();
+        assert_eq!(waiting, [ticket, delete_b]);
+
+        f.session.approve(ticket, false).unwrap();
+        assert_eq!(f.poll(ticket), Ok(Wrote::Done));
+        assert!(f.poll(ticket).is_err());
+        assert_eq!(fs::read_to_string(f.dir.path().join("a.md")).unwrap(), "one\n3\n");
+        f.session.deny(delete_b, "I need it").unwrap();
+        assert_eq!(f.poll(delete_b), Err("the user said no: I need it".into()));
+        assert!(f.dir.path().join("b.md").exists());
+
+        // Its own notes are its own to change.
+        f.write(&turn, &create("c.md", "c"));
+        f.write(&turn, &edit("c.md", "c", "d"));
+        f.write(&turn, &delete("c.md"));
+
+        let one = f.ask(&turn, &edit("a.md", "one\n3\n", "3\n"));
+        f.session.approve(one, true).unwrap();
+        f.write(&turn, &edit("a.md", "3\n", "4\n"));
+        f.ask(&turn, &delete("b.md"));
+        f.session.abandon_turn(&turn, "").unwrap();
+        assert_eq!(f.session.approvals(), []);
+        assert!(f.dir.path().join("b.md").exists());
+    }
+
+    #[test]
+    fn many_moves_wait_for_approval() {
+        let mut f = Fixture::new();
+        for index in 0..6 {
+            f.session.create_note(&path(&format!("{index}.md")), "x").unwrap();
+        }
+        let turn = f.start(gated("a", "**"));
+        let to = |index| rename(&format!("{index}.md"), &format!("x/{index}.md"));
+        for index in 0..FEW_MOVES {
+            f.write(&turn, &to(index));
+        }
+        f.ask(&turn, &to(FEW_MOVES));
+        // Updating links is part of a move that was approved or needed none.
+        let AgentWrite::Edit(relink) = edit("5.md", "x", "y") else { panic!() };
+        f.write(&turn, &AgentWrite::Relink(relink));
+    }
+
+    #[test]
+    fn what_was_approved_is_what_happens() {
+        let mut f = Fixture::new();
+        f.session.create_note(&path("a.md"), "one").unwrap();
+        let turn = f.start(gated("a", "**"));
+        let ticket = f.ask(&turn, &delete("a.md"));
+        // The human has it open, so it must wait.
+        let note = f.session.open_note(&path("a.md")).unwrap();
+        let error = f.session.approve(ticket, false).unwrap_err();
+        assert!(matches!(error, SessionError::LeaseHeld { .. }));
+        assert_eq!(f.poll(ticket), Ok(Wrote::Waiting(ticket)));
+        // Then it changes, so this is no longer what was asked.
+        f.session.save_note(&path("a.md"), "two", note.hash).unwrap();
+        f.session.close_note(&path("a.md")).unwrap();
+        f.session.approve(ticket, false).unwrap();
+        assert!(f.poll(ticket).is_err());
+        assert_eq!(fs::read_to_string(f.dir.path().join("a.md")).unwrap(), "two");
+        assert!(f.session.approve(ticket, false).is_err());
+    }
+
+    #[test]
+    fn turns_can_need_approval_and_hold_nothing_until_then() {
+        let mut f = Fixture::new();
+        let gates = Gates { turns: true, ..Gates::NONE };
+        let ask = |f: &mut Fixture, scope| {
+            let request = TurnRequest { gates, ..request("a", scope) };
+            match f.session.request_turn(request, false).unwrap() {
+                Grant::Waiting(ticket) => ticket,
+                Grant::Granted(_) => panic!("granted"),
+            }
+        };
+        let (first, second) = (ask(&mut f, "x/**"), ask(&mut f, "y/**"));
+        assert!(matches!(f.session.approvals()[0].wants, Wants::Turn { .. }));
+        let other = f.start(request("b", "x/**"));
+        f.session.approve(first, false).unwrap();
+        assert_eq!(f.session.poll_turn(first).unwrap(), Some(Grant::Waiting(first)));
+        f.session.abandon_turn(&other, "").unwrap();
+        assert!(matches!(f.session.poll_turn(first).unwrap(), Some(Grant::Granted(_))));
+        f.session.deny(second, "").unwrap();
+        let error = f.session.poll_turn(second).unwrap_err();
+        assert_eq!(error.to_string(), "the user said no");
+        assert_eq!(f.session.poll_turn(second).unwrap(), None);
+    }
+
+    #[test]
+    fn a_turns_clock_stops_while_it_waits_for_approval() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicI64, Ordering};
+        let mut f = Fixture::new();
+        let minutes = Arc::new(AtomicI64::new(0));
+        let (start, now) = (ZonedDateTime::now(), minutes.clone());
+        f.session.clock = Box::new(move || {
+            start.checked_add(SignedDuration::from_mins(now.load(Ordering::Relaxed))).unwrap()
+        });
+        f.session.create_note(&path("a.md"), "one").unwrap();
+        let turn = f.start(gated("a", "**"));
+        minutes.store(50, Ordering::Relaxed);
+        let ticket = f.ask(&turn, &delete("a.md"));
+        minutes.store(500, Ordering::Relaxed);
+        f.session.deny(ticket, "").unwrap();
+        minutes.store(509, Ordering::Relaxed);
+        f.write(&turn, &create("b.md", ""));
+        minutes.store(511, Ordering::Relaxed);
+        assert!(matches!(f.refusal(&turn, &create("c.md", "")), Refusal::NotActive(_)));
+    }
+
+    #[test]
+    fn tokens_are_counted() {
+        let mut f = Fixture::new();
+        let budget = Budget { tokens: Some(10), ..BUDGET };
+        let turn = f.start(TurnRequest { budget, ..request("a", "**") });
+        f.session.spend_tokens(&turn, 10).unwrap();
+        let error = f.session.spend_tokens(&turn, 1).unwrap_err();
+        assert_eq!(error.to_string(), "this would go over the turn's limit of 10 tokens");
     }
 
     #[derive(Debug, Clone)]

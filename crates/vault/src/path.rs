@@ -62,7 +62,7 @@ impl VaultPath {
     }
 
     /// Whether any part starts with a dot, as in `.git/config`.
-    pub(crate) fn is_hidden(&self) -> bool {
+    pub fn is_hidden(&self) -> bool {
         self.0.split('/').any(|part| part.starts_with('.'))
     }
 

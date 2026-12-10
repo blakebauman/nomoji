@@ -38,6 +38,20 @@ impl Glob {
         })
     }
 
+    /// Whether this matches everything that `other` does. May say no when it does.
+    pub fn contains(&self, other: &Self) -> bool {
+        let (a, b): (Vec<&str>, Vec<&str>) =
+            (self.0.split('/').collect(), other.0.split('/').collect());
+        let deep = |name: &&str| *name == ANY_DEPTH;
+        meet(&a, &b, &deep, &|_| false, &|a, b| {
+            let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+            !deep(&b.iter().collect::<String>().as_str())
+                && meet(&a, &b, &|c| *c == '*', &|_| false, &|a, b| {
+                    a == b || (*a == '?' && *b != '*')
+                })
+        })
+    }
+
     /// Whether some path could match both. Ignores case, as some disks do.
     pub fn overlaps(&self, other: &Self) -> bool {
         let (a, b) = (self.0.to_lowercase(), other.0.to_lowercase());
@@ -162,6 +176,32 @@ mod tests {
             if a.matches(&path) && b.matches(&path) {
                 prop_assert!(a.overlaps(&b));
             }
+        }
+    }
+
+    #[test]
+    fn contains_only_what_is_within() {
+        let glob = |pattern: &str| Glob::new(pattern).unwrap();
+        for (outer, inner) in [
+            ("**", "a/*/**"),
+            ("a/**", "a/b/*.md"),
+            ("a/**", "a/**"),
+            ("a/*", "a/?b*"),
+            ("**/x.md", "a/**/x.md"),
+            ("a?.md", "a?.md"),
+        ] {
+            assert!(glob(outer).contains(&glob(inner)), "{outer} {inner}");
+        }
+        for (outer, inner) in [
+            ("a/**", "**"),
+            ("a/**", "*/b"),
+            ("a/*", "a/**"),
+            ("a/?", "a/*"),
+            ("a/**", "A/b"),
+            ("a/*.md", "a/b/c.md"),
+            ("a*", "**"),
+        ] {
+            assert!(!glob(outer).contains(&glob(inner)), "{outer} {inner}");
         }
     }
 }

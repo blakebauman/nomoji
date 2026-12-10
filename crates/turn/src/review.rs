@@ -166,6 +166,21 @@ fn written(before: &str, left: &str, now: &str) -> Vec<Range<usize>> {
     found
 }
 
+/// Whether going from `current` to `next` loses lines that are from `original`.
+pub(crate) fn removes_lines_of(original: &str, current: &str, next: &str) -> bool {
+    let lines = |text: &str| -> Vec<String> {
+        text.split_inclusive('\n').map(|line| line.trim_end_matches(['\r', '\n']).into()).collect()
+    };
+    let (original, current, next) = (lines(original), lines(current), lines(next));
+    let mut old = vec![false; current.len()];
+    for op in diff(&original, &current).iter().filter(|op| op.tag() == DiffTag::Equal) {
+        op.new_range().for_each(|line| old[line] = !current[line].trim().is_empty());
+    }
+    let changes = diff(&current, &next);
+    let mut lost = changes.iter().filter(|op| op.tag() != DiffTag::Equal);
+    lost.any(|op| op.old_range().any(|line| old[line]))
+}
+
 fn diff(old: &[String], new: &[String]) -> Vec<similar::DiffOp> {
     let (old, new): (Vec<&str>, Vec<&str>) =
         (old.iter().map(String::as_str).collect(), new.iter().map(String::as_str).collect());
@@ -202,11 +217,17 @@ mod tests {
         let (a, b) = (VaultPath::new("a.md").unwrap(), VaultPath::new("b.md").unwrap());
         session.create_note(&a, "1\n2\n").unwrap();
         let request = TurnRequest {
+            gates: crate::Gates::NONE,
             actor: Actor::Agent("x".into()),
             read: Vec::new(),
             write: vec![Glob::new("**").unwrap()],
             intent: "Add a line".into(),
-            budget: Budget { files: 9, bytes: 99, time: SignedDuration::from_hours(1) },
+            budget: Budget {
+                files: 9,
+                bytes: 99,
+                time: SignedDuration::from_hours(1),
+                tokens: None,
+            },
             replies_to: None,
         };
         let Grant::Granted(turn) = session.request_turn(request.clone(), false).unwrap() else {
@@ -217,7 +238,7 @@ mod tests {
             expected: ContentHash::of(b"1\n2\n"),
             content: "1\nnew\n2\n".into(),
         };
-        session.write_as(&turn, &AgentWrite::Edit(edit)).unwrap();
+        assert_eq!(session.write_as(&turn, &AgentWrite::Edit(edit)).unwrap(), crate::Wrote::Done);
         assert_eq!(session.unreviewed_turns().unwrap().len(), 0);
         let memo = Memo { body: "Done".into(), ..Memo::default() };
         session.complete_turn(&turn, &memo).unwrap();

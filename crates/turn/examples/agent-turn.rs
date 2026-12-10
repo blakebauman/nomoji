@@ -10,7 +10,9 @@ use std::io;
 use std::path::PathBuf;
 
 use jiff::SignedDuration;
-use nomoji_turn::{Actor, AgentWrite, Budget, Edit, Glob, Grant, Memo, Session, TurnRequest};
+use nomoji_turn::{
+    Actor, AgentWrite, Budget, Edit, Gates, Glob, Grant, Memo, Session, TurnRequest,
+};
 use nomoji_vault::{ContentHash, VaultPath};
 use serde::Deserialize;
 
@@ -37,7 +39,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         read: Vec::new(),
         write: vec![Glob::new("**")?],
         intent: script.intent,
-        budget: Budget { files: 100, bytes: 1_000_000, time: SignedDuration::from_hours(1) },
+        budget: Budget {
+            files: 100,
+            bytes: 1_000_000,
+            time: SignedDuration::from_hours(1),
+            tokens: None,
+        },
+        gates: Gates::NONE,
         replies_to: None,
     };
     let Grant::Granted(turn) = session.request_turn(request, false)? else {
@@ -52,7 +60,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             (None, None) => return Err("nothing to write".into()),
         };
-        session.write_as(&turn, &write)?;
+        let _ = session.write_as(&turn, &write)?;
     }
     session.complete_turn(&turn, &Memo { body: script.memo, ..Memo::default() })?;
     Ok(())

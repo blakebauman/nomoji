@@ -16,7 +16,9 @@ mod session;
 mod state;
 
 pub use actor::{Actor, ParseActorError};
-pub use governor::{AgentWrite, Budget, Grant, Limit, Refusal, TurnRequest};
+pub use governor::{
+    AgentWrite, Approval, Budget, Gates, Grant, Limit, Refusal, TurnRequest, Wants, Wrote,
+};
 pub use history::History;
 pub use memo::{Memo, Next};
 pub use merge::Chunk;
