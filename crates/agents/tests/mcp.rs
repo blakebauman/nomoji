@@ -112,7 +112,10 @@ impl Fixture {
                 if path.is_dir() {
                     folders.push(path);
                 } else {
-                    found.insert(name.to_owned(), fs::read(&path).unwrap());
+                    found.insert(
+                        name.replace(std::path::MAIN_SEPARATOR, "/"),
+                        fs::read(&path).unwrap(),
+                    );
                 }
             }
         }
