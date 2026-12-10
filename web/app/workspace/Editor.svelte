@@ -4,6 +4,7 @@
   import { untrack } from "svelte";
   import { actorName } from "../features/turn-timeline/turn";
   import type { Buffer } from "./buffer.svelte";
+  import { createHost } from "./host";
   import { title } from "./paths";
   import type { Pane, Workspace } from "./workspace.svelte";
 
@@ -47,7 +48,7 @@
         label: "Note",
         spellCheck: () => workspace.settings.values.spellCheck,
         onChange: (text) => buffer.edit(text, replace),
-        onFollow: (link) => workspace.followLink(buffer.path, link),
+        host: createHost(workspace, () => buffer.path),
         suggest: (query) => workspace.suggestLinks(query),
       }),
     );
@@ -67,6 +68,9 @@
 
   $effect(() => {
     void workspace.settings.values;
+    // Embeds can be of any file.
+    void workspace.indexVersion;
+    void workspace.entries;
     view?.refresh();
   });
 </script>

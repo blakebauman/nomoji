@@ -60,6 +60,24 @@ class Core {
   }
 }
 
+/** Holds the page to the app's security policy, except that it can talk to the test server. */
+async function secure(page: Page) {
+  const config = join(import.meta.dirname, "../../../apps/desktop/tauri.conf.json");
+  const policy: string = JSON.parse(await readFile(config, "utf8")).app.security.csp;
+  await page.route(/:1420\/$/, async (route) => {
+    const response = await route.fetch();
+    const headers = {
+      ...response.headers(),
+      "content-security-policy": policy.replace("connect-src", "connect-src 'self' ws:"),
+    };
+    await route.fulfill({ response, headers });
+  });
+  page.on("console", (message) => {
+    const text = message.text();
+    expect(text, "The security policy blocked something").not.toContain("Content Security Policy");
+  });
+}
+
 /** Stands in for Tauri in the page, passing commands to `core`. */
 async function connect(page: Page, core: Core) {
   await page.exposeFunction("__coreInvoke", (cmd: string, args: unknown) => core.invoke(cmd, args));
@@ -172,6 +190,7 @@ export const test = base.extend<{ vault: TestVault; config: string }>({
   page: async ({ page, vault, config }, use) => {
     const core = new Core(vault.path, config);
     await connect(page, core);
+    await secure(page);
     await use(page);
     await core.stop();
   },

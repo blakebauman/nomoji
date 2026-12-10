@@ -7,6 +7,7 @@ import {
 import { syntaxTree } from "@codemirror/language";
 import { type EditorState, type Extension, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
+import type { SyntaxNode } from "@lezer/common";
 
 /** A link to something in the vault. */
 export interface Link {
@@ -25,33 +26,35 @@ export interface LinkSuggestion {
   target: string;
 }
 
+/** Where a link or embed leads, if that is into the vault. `read` gets the source of a part. */
+export function linkOf(node: SyntaxNode, read: (from: number, to: number) => string): Link | null {
+  const text = (name: string) => {
+    const child = node.getChild(name);
+    return child ? read(child.from, child.to).trim() : "";
+  };
+  if (node.name === "WikiLink" || node.name === "WikiEmbed") {
+    // Tables need the bar escaped.
+    return { target: text("WikiLinkTarget").replace(/\\$/, "").trim(), wiki: true };
+  }
+  const url = text("URL").replace(/^<(.*)>$/, "$1");
+  if (!url || /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(url)) return null;
+  try {
+    return { target: decodeURIComponent(url), wiki: false };
+  } catch {
+    return { target: url, wiki: false };
+  }
+}
+
 /** The link that covers `pos`, if it leads into the vault. */
 export function linkAt(state: EditorState, pos: number): Link | null {
   for (const side of [1, -1] as const) {
     for (
-      let node: ReturnType<typeof syntaxTree>["topNode"] | null = syntaxTree(state).resolveInner(
-        pos,
-        side,
-      );
+      let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side);
       node;
       node = node.parent
     ) {
-      const text = (name: string) => {
-        const child = node?.getChild(name);
-        return child ? state.sliceDoc(child.from, child.to).trim() : "";
-      };
-      if (node.name === "WikiLink" || node.name === "WikiEmbed") {
-        // Tables need the bar escaped.
-        return { target: text("WikiLinkTarget").replace(/\\$/, "").trim(), wiki: true };
-      }
-      if (node.name === "Link" || node.name === "Image") {
-        const url = text("URL").replace(/^<(.*)>$/, "$1");
-        if (!url || /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(url)) return null;
-        try {
-          return { target: decodeURIComponent(url), wiki: false };
-        } catch {
-          return { target: url, wiki: false };
-        }
+      if (/^(Wiki)?(Link|Embed|Image)$/.test(node.name)) {
+        return linkOf(node, (from, to) => state.sliceDoc(from, to));
       }
     }
   }

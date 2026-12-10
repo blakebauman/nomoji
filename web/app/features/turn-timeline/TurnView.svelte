@@ -2,6 +2,7 @@
   import { commands, type RevertInfo, type RevertResolution, type TurnDetails } from "@nomoji/ipc";
   import { createEditor } from "@nomoji/editor";
   import { tick } from "svelte";
+  import { createHost } from "../../workspace/host";
   import type { Workspace } from "../../workspace/workspace.svelte";
   import Diff from "./Diff.svelte";
   import RevertChoices from "./RevertChoices.svelte";
@@ -69,7 +70,7 @@
       label: "Memo",
       readOnly: true,
       onChange: () => {},
-      onFollow: (link) => workspace.followLink("", link),
+      host: createHost(workspace, () => "memo.md"),
       suggest: () => [],
     });
     return { update: (next: string) => editor.replace(next), destroy: () => editor.destroy() };

@@ -1,4 +1,4 @@
-import { type Extension, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
+import { RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 
 /** Lines to mark, counted from 0. */
@@ -42,4 +42,4 @@ const field = StateField.define<DecorationSet>({
 });
 
 /** Shows the lines that `highlightLines` marks. */
-export const highlights: Extension = field;
+export const highlights = field;

@@ -13,7 +13,8 @@
   "dependencies": {
     "@nomoji/editor": "workspace:*",
     "@nomoji/ipc": "workspace:*",
-    "@tauri-apps/api": "^2.13.0"
+    "@tauri-apps/api": "^2.13.0",
+    "katex": "^0.19.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",

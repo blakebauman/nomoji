@@ -1,15 +1,19 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
-import { EditorState } from "@codemirror/state";
+import { languages } from "@codemirror/language-data";
+import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
+import { blocks, refreshEmbeds } from "./blocks";
+import { codeColors } from "./code";
 import { changeBetween, lineSeparator } from "./document";
 import { type Highlight, highlightLines, highlights } from "./highlights";
+import { type Context, context, type Embed, type Host } from "./host";
 import { followLinks, type Link, type LinkSuggestion, suggestLinks } from "./links";
 import { livePreview } from "./live-preview";
 import { syntax } from "./syntax";
 import { theme } from "./theme";
 
-export type { Highlight, Link, LinkSuggestion };
+export type { Embed, Highlight, Host, Link, LinkSuggestion };
 
 export interface EditorOptions {
   parent: HTMLElement;
@@ -21,7 +25,7 @@ export interface EditorOptions {
   label: string;
   /** Called with the whole document after the user edits it. */
   onChange: (doc: string) => void;
-  onFollow: (link: Link) => void;
+  host: Host;
   /** The notes to suggest linking to, best first. */
   suggest: (query: string) => LinkSuggestion[];
 }
@@ -34,9 +38,44 @@ export interface Editor {
   reveal(line: number): void;
   /** Marks lines, instead of any marked before. The marks stay with their text as it changes. */
   highlight(lines: readonly Highlight[]): void;
-  /** Looks again at what comes from outside the document. */
+  /** Looks again at what comes from outside the document, such as embeds. */
   refresh(): void;
   destroy(): void;
+}
+
+/** How a note looks, whether or not it can be edited. */
+function rendering(inside: Context): Extension {
+  return [
+    context.of(inside),
+    followLinks((link) => inside.host.follow(link, inside.from)),
+    markdown({
+      base: markdownLanguage,
+      extensions: syntax,
+      codeLanguages: languages,
+      addKeymap: false,
+    }),
+    livePreview,
+    blocks,
+    codeColors,
+    theme,
+    EditorView.lineWrapping,
+  ];
+}
+
+/** Shows a note inside another. */
+function embedded(outer: Context, parent: HTMLElement, doc: string, from: string): EditorView {
+  const inside: Context = {
+    ...outer,
+    from,
+    depth: outer.depth + 1,
+    nest: (parent, text, from) => embedded(inside, parent, text, from),
+  };
+  const extensions = [
+    EditorState.readOnly.of(true),
+    EditorView.editable.of(false),
+    rendering(inside),
+  ];
+  return new EditorView({ parent, state: EditorState.create({ doc, extensions }) });
 }
 
 export function createEditor({
@@ -46,10 +85,16 @@ export function createEditor({
   spellCheck = () => true,
   label,
   onChange,
-  onFollow,
+  host,
   suggest,
 }: EditorOptions): Editor {
   let replacing = false;
+  const outermost: Context = {
+    host,
+    from: null,
+    depth: 0,
+    nest: (parent, text, from) => embedded(outermost, parent, text, from),
+  };
 
   const createState = (content: string) =>
     EditorState.create({
@@ -57,15 +102,11 @@ export function createEditor({
       extensions: [
         EditorState.lineSeparator.of(lineSeparator(content)),
         history(),
-        followLinks(onFollow),
         suggestLinks(suggest),
         keymap.of([...markdownKeymap, ...historyKeymap, ...defaultKeymap]),
-        markdown({ base: markdownLanguage, extensions: syntax, addKeymap: false }),
-        livePreview,
+        rendering(outermost),
         highlights,
         readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
-        theme,
-        EditorView.lineWrapping,
         EditorView.contentAttributes.of(() => ({
           "aria-label": label,
           spellcheck: String(spellCheck()),
@@ -102,7 +143,7 @@ export function createEditor({
       view.focus();
     },
     highlight: (lines) => view.dispatch({ effects: highlightLines.of(lines) }),
-    refresh: () => view.dispatch({}),
+    refresh: () => view.dispatch({ effects: refreshEmbeds.of(null) }),
     destroy: () => view.destroy(),
   };
 }
