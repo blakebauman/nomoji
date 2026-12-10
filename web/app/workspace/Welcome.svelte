@@ -43,6 +43,21 @@
       <code>.nomoji</code> folder inside it.
     </p>
     <button onclick={() => workspace.pickVault()}>Choose folder</button>
+    {#if workspace.recentVaults.length}
+      <section aria-labelledby="recent">
+        <h2 id="recent">Recent</h2>
+        <ul>
+          {#each workspace.recentVaults as vault (vault.path)}
+            <li>
+              <button class="recent" onclick={() => workspace.openVault(vault.path, false)}>
+                <span>{vault.name}</span>
+                <span class="path">{vault.path}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
   {/if}
 </main>
 
@@ -51,12 +66,13 @@
     display: flex;
     flex-direction: column;
     align-items: start;
-    justify-content: center;
+    justify-content: safe center;
     gap: 12px;
     max-width: 400px;
     height: 100%;
     margin: 0 auto;
     padding: 24px;
+    overflow-y: auto;
   }
 
   h1 {
@@ -88,6 +104,50 @@
   button:hover,
   button:active {
     background: var(--accent-hover);
+  }
+
+  section {
+    width: 100%;
+    margin-top: 20px;
+  }
+
+  h2 {
+    margin: 0 0 4px;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  ul {
+    margin: 0 -10px;
+    padding: 0;
+    list-style: none;
+  }
+
+  .recent {
+    display: grid;
+    width: 100%;
+    margin: 0;
+    padding: 6px 10px;
+    background: none;
+    color: var(--ink);
+    font-weight: 400;
+    text-align: left;
+  }
+
+  .recent:hover,
+  .recent:active {
+    background: var(--hover);
+  }
+
+  .recent span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .path {
+    color: var(--muted);
   }
 
   .actions {

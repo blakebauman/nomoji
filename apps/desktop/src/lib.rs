@@ -3,6 +3,7 @@
 mod commands;
 #[cfg(target_os = "macos")]
 mod menu;
+mod recent;
 mod workspace;
 
 use std::path::PathBuf;
@@ -10,6 +11,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use nomoji_turn::Trash;
+use recent::Recent;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{App, AppHandle, Context, Manager, RunEvent, Runtime};
@@ -50,6 +52,8 @@ pub fn ipc<R: Runtime>() -> Builder<R> {
             commands::app_info,
             commands::pick_folder,
             commands::current_vault,
+            commands::recent_vaults,
+            commands::close_vault,
             commands::open_vault,
             commands::cancel_open,
             commands::list_entries,
@@ -71,6 +75,8 @@ pub struct System<R: Runtime> {
     pub pick_folder: fn(&AppHandle<R>) -> Option<PathBuf>,
     /// How many files and folders make a folder large.
     pub large_folder: usize,
+    /// Where to keep settings.
+    pub config_folder: fn(&AppHandle<R>) -> Option<PathBuf>,
 }
 
 /// Builds the app on any Tauri runtime, so that tests can use one without a window.
@@ -104,6 +110,7 @@ pub fn build<R: Runtime>(
         move || (system.pick_folder)(&picker),
         events,
     ));
+    app.manage(Recent::new((system.config_folder)(app.handle())));
     Ok(app)
 }
 
@@ -115,6 +122,7 @@ pub fn run() -> tauri::Result<()> {
         trash: nomoji_vault::move_to_trash,
         pick_folder: |app| app.dialog().file().blocking_pick_folder()?.into_path().ok(),
         large_folder: LARGE_FOLDER,
+        config_folder: |app| app.path().app_config_dir().ok(),
     };
     let app = build(app, tauri::generate_context!(), system)?;
     app.run(|app, event| {

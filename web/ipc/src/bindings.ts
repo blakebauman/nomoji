@@ -11,6 +11,9 @@ export const commands = {
 	pickFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("pick_folder", undefined, options),
 	/**  The vault that is already open, if any. */
 	currentVault: (options?: InvokeOptions) => __TAURI_INVOKE<VaultInfo | null>("current_vault", undefined, options),
+	/**  The vaults opened most recently, newest first. */
+	recentVaults: (options?: InvokeOptions) => __TAURI_INVOKE<VaultInfo[]>("recent_vaults", undefined, options),
+	closeVault: (options?: InvokeOptions) => __TAURI_INVOKE<void>("close_vault", undefined, options),
 	/**
 	 *  Opens a folder as a vault. Fails with `largeFolder` if it is new and has a lot of files, unless
 	 *  `allow_large`.

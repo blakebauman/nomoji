@@ -204,6 +204,16 @@
 <nav aria-label="Files">
   <header>
     <h2 title={workspace.vault?.path}>{workspace.vault?.name}</h2>
+    <button
+      class="icon-button"
+      title="Switch vault"
+      aria-label="Switch vault"
+      onclick={() => workspace.closeVault()}
+    >
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+        <path d="M3 5.5h9M9.5 3L12 5.5 9.5 8M13 10.5H4M6.5 8L4 10.5 6.5 13" />
+      </svg>
+    </button>
     <button class="icon-button" title="New note" aria-label="New note" onclick={newNote}>
       <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
         <path d="M9 2H3.5v12h9V5.5zM9 2v3.5h3.5M8 8v4M6 10h4" />

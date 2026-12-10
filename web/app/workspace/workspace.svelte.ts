@@ -21,6 +21,7 @@ export class Workspace {
   /** A folder with so many files that opening it needs the user's confirmation. */
   largeFolder = $state.raw<string | null>(null);
   vault = $state.raw<VaultInfo | null>(null);
+  recentVaults = $state.raw<VaultInfo[]>([]);
   entries = $state.raw<EntryInfo[]>([]);
   tabs = $state<Buffer[]>([]);
   activePath = $state<string | null>(null);
@@ -56,6 +57,7 @@ export class Workspace {
   async #begin() {
     const vault = await commands.currentVault();
     if (vault) await this.#show(vault);
+    else this.recentVaults = await commands.recentVaults();
     this.ready = true;
   }
 
@@ -81,6 +83,21 @@ export class Workspace {
     } finally {
       this.opening = null;
     }
+  }
+
+  /** Goes back to choosing a vault, unless something can't be saved. */
+  async closeVault() {
+    if (!(await this.saveAll())) {
+      this.error = "Some changes couldn't be saved, so the vault is still open.";
+      return;
+    }
+    await commands.closeVault();
+    this.recentVaults = await commands.recentVaults();
+    this.tabs = [];
+    this.activePath = null;
+    this.entries = [];
+    this.vault = null;
+    this.error = null;
   }
 
   cancelOpen() {

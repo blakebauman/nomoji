@@ -4,6 +4,7 @@ use nomoji_bindings::{AppInfo, EntryInfo, IpcError, NoteContent, VaultInfo};
 use nomoji_vault::{ContentHash, VaultPath};
 use tauri::State;
 
+use crate::recent::Recent;
 use crate::workspace::Workspace;
 
 // `async` runs a command off the UI thread. They all wait on the disk.
@@ -27,11 +28,14 @@ pub fn pick_folder(workspace: State<'_, Workspace>) -> Option<String> {
 #[specta::specta]
 pub fn open_vault(
     workspace: State<'_, Workspace>,
+    recent: State<'_, Recent>,
     path: String,
     allow_large: bool,
 ) -> Result<VaultInfo, IpcError> {
     workspace.open(Path::new(&path), allow_large)?;
-    current(&workspace)
+    let vault = current(&workspace)?;
+    recent.add(Path::new(&vault.path));
+    Ok(vault)
 }
 
 /// Makes an `open_vault` that is still running fail with `cancelled`.
@@ -49,14 +53,28 @@ pub fn current_vault(workspace: State<'_, Workspace>) -> Option<VaultInfo> {
 }
 
 fn current(workspace: &Workspace) -> Result<VaultInfo, IpcError> {
-    workspace.with(|session| -> Result<_, IpcError> {
-        let root = session.vault().root();
-        let name = root.file_name().unwrap_or(root.as_os_str());
-        Ok(VaultInfo {
-            name: name.to_string_lossy().into_owned(),
-            path: root.to_string_lossy().into_owned(),
-        })
-    })
+    workspace.with(|session| -> Result<_, IpcError> { Ok(info(session.vault().root())) })
+}
+
+fn info(root: &Path) -> VaultInfo {
+    let name = root.file_name().unwrap_or(root.as_os_str());
+    VaultInfo {
+        name: name.to_string_lossy().into_owned(),
+        path: root.to_string_lossy().into_owned(),
+    }
+}
+
+/// The vaults opened most recently, newest first.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn recent_vaults(recent: State<'_, Recent>) -> Vec<VaultInfo> {
+    recent.list().iter().map(|root| info(root)).collect()
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn close_vault(workspace: State<'_, Workspace>) {
+    workspace.close();
 }
 
 #[tauri::command(async)]

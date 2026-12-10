@@ -14,13 +14,13 @@ nomoji-bindings.workspace = true
 nomoji-turn.workspace = true
 nomoji-vault.workspace = true
 serde.workspace = true
+serde_json = "1"
 specta.workspace = true
 tauri.workspace = true
 tauri-plugin-dialog = "2.9"
 tauri-specta.workspace = true
 
 [dev-dependencies]
-serde_json = "1"
 tauri = { workspace = true, features = ["test"] }
 specta-typescript.workspace = true
 tempfile = "3"

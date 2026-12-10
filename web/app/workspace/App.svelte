@@ -1,5 +1,6 @@
 <script lang="ts">
   import Explorer from "../features/explorer/Explorer.svelte";
+  import QuickSwitcher from "../features/quick-switcher/QuickSwitcher.svelte";
   import Editor from "./Editor.svelte";
   import Tabs from "./Tabs.svelte";
   import Welcome from "./Welcome.svelte";
@@ -9,18 +10,20 @@
   $effect(() => workspace.start());
 
   let explorer = $state<Explorer>();
+  let switcher = $state<QuickSwitcher>();
 
   const isMac = navigator.platform.startsWith("Mac");
   const modifier = isMac ? "⌘" : "Ctrl+";
 
   function shortcut(event: KeyboardEvent) {
-    if (!workspace.vault) return;
+    if (!workspace.vault || switcher?.isOpen()) return;
     const key = event.key.toLowerCase();
     if (event.ctrlKey && key === "tab") {
       workspace.cycleTabs(event.shiftKey ? -1 : 1);
       workspace.focusEditor();
     } else if ((isMac ? event.metaKey : event.ctrlKey) && !event.altKey && !event.shiftKey) {
       if (key === "n") explorer?.newNote();
+      else if (key === "p") switcher?.show();
       else if (key === "w" && workspace.active) {
         workspace.closeTab(workspace.active.path).then(() => workspace.focusEditor());
       }
@@ -42,10 +45,11 @@
       {#each workspace.tabs as buffer (buffer)}
         <Editor {workspace} {buffer} />
       {:else}
-        <p class="empty">Open a note from the list, or press {modifier}N to create one.</p>
+        <p class="empty">Open a note from the list, or press {modifier}P to find one or {modifier}N to create one.</p>
       {/each}
     </main>
   </div>
+  <QuickSwitcher bind:this={switcher} {workspace} />
 {:else if workspace.ready}
   <Welcome {workspace} />
 {/if}

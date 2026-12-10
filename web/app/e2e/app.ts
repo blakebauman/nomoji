@@ -20,11 +20,14 @@ class Core {
   #process: ChildProcess;
   onEvent: (event: string, payload: unknown) => void = () => {};
 
-  constructor(vault: string) {
+  constructor(vault: string, config: string) {
     this.#process = spawn(
       "cargo",
       ["run", "-q", "-p", "nomoji-desktop", "--example", "e2e-bridge"],
-      { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, NOMOJI_E2E_VAULT: vault } },
+      {
+        stdio: ["pipe", "pipe", "inherit"],
+        env: { ...process.env, NOMOJI_E2E_VAULT: vault, NOMOJI_E2E_CONFIG: config },
+      },
     );
     const { stdout } = this.#process;
     if (!stdout) throw new Error("the bridge has no output");
@@ -143,10 +146,12 @@ export const test = base.extend<{ vault: TestVault }>({
   },
   // Depends on `vault` so that the core has stopped before the folder is removed.
   page: async ({ page, vault }, use) => {
-    const core = new Core(vault.path);
+    const config = await mkdtemp(join(tmpdir(), "nomoji-config-"));
+    const core = new Core(vault.path, config);
     await connect(page, core);
     await use(page);
     await core.stop();
+    await rm(config, { recursive: true, force: true, maxRetries: 5 });
   },
 });
 

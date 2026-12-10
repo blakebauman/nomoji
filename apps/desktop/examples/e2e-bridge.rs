@@ -28,6 +28,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         trash: delete,
         pick_folder: |_| std::env::var_os("NOMOJI_E2E_VAULT").map(Into::into),
         large_folder: 20,
+        config_folder: |_| std::env::var_os("NOMOJI_E2E_CONFIG").map(Into::into),
     };
     let app = nomoji_desktop::build(mock_builder(), mock_context(noop_assets()), system)?;
     let webview = WebviewWindowBuilder::new(&app, "main", Default::default()).build()?;
