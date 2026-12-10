@@ -120,9 +120,15 @@
     if (await workspace.trash(path)) await focus(rows[Math.min(at, rows.length - 1)]?.path);
   }
 
+  async function openNote(path: string) {
+    await workspace.openNote(path);
+    // The user may be writing somewhere else by now, such as a new name for the note.
+    if (!(document.activeElement instanceof HTMLInputElement)) await workspace.focusEditor();
+  }
+
   function activate(row: Row) {
     current = row.path;
-    if (!row.folder) workspace.openNote(row.path).then(() => workspace.focusEditor());
+    if (!row.folder) openNote(row.path);
     else if (!expanded.delete(row.path)) expanded.add(row.path);
   }
 

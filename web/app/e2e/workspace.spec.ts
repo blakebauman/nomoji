@@ -167,3 +167,50 @@ test("a snippet stays off until it is switched on", async ({ page, vault }) => {
   await page.reload();
   await expect(page.locator("html")).toHaveCSS("color", "rgb(255, 0, 0)");
 });
+
+/** Makes a note wait to open until the returned function is called. */
+async function holdOpening(page: Page, path: string) {
+  await page.evaluate((path) => {
+    const internals = Reflect.get(window, "__TAURI_INTERNALS__");
+    const { invoke } = internals;
+    const released = new Promise((resolve) => Object.assign(window, { __release: resolve }));
+    internals.invoke = async (cmd: string, args: { path?: string }) => {
+      if (cmd === "open_note" && args.path === path) await released;
+      return invoke(cmd, args);
+    };
+  }, path);
+  return () => page.evaluate(() => Reflect.get(window, "__release")());
+}
+
+test("a note that is slow to open doesn't replace what was asked for later", async ({
+  page,
+  vault,
+}) => {
+  await open(page, vault, { "A.md": "one", "B.md": "two" });
+  const release = await holdOpening(page, "A.md");
+  await row(page, "A").click();
+  await row(page, "B").click();
+  await expect(editor(page)).toHaveText("two");
+  await page.keyboard.press("ControlOrMeta+,");
+  const settings = page.getByRole("heading", { name: /^Settings for/ });
+  await expect(settings).toBeVisible();
+  await release();
+  await expect(tab(page, "A")).toBeVisible();
+  await expect(settings).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(editor(page)).toHaveText("two");
+});
+
+test("a note that is slow to open doesn't interrupt renaming", async ({ page, vault }) => {
+  await open(page, vault, { "A.md": "one" });
+  const release = await holdOpening(page, "A.md");
+  await row(page, "A").click();
+  await row(page, "A").press("F2");
+  const name = page.getByRole("textbox", { name: "New name for A" });
+  await expect(name).toBeFocused();
+  await release();
+  await expect(editor(page)).toHaveText("one");
+  await name.fill("B");
+  await page.keyboard.press("Enter");
+  await expect(tab(page, "B")).toBeVisible();
+});

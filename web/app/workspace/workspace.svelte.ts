@@ -111,6 +111,8 @@ export class Workspace {
   #layoutTimer: ReturnType<typeof setTimeout> | undefined;
   /** Whether the user has been warned that closing loses changes. */
   #closeAnyway = false;
+  /** Goes up each time the user asks for something to be shown. */
+  #asked = 0;
   #focusEditor = new Set<(line?: number) => void>();
 
   /** Connects to the core. Returns a function that disconnects. */
@@ -154,6 +156,7 @@ export class Workspace {
 
   /** Puts the note in the pane in use, where it takes the place of anything else. */
   set activePath(path: string | null) {
+    this.#asked++;
     const tab = this.tabs.find((tab) => tab.path === path);
     if (tab && !this.pane.tabs.includes(tab)) this.pane.tabs = [...this.pane.tabs, tab];
     this.pane.active = tab ?? null;
@@ -166,6 +169,7 @@ export class Workspace {
   }
 
   #view(view: View) {
+    this.#asked++;
     for (const pane of this.panes) pane.view = null;
     this.pane.view = view;
   }
@@ -413,7 +417,16 @@ export class Workspace {
   }
 
   async openNote(path: string) {
-    if (await this.#load(path)) this.activePath = path;
+    const asked = ++this.#asked;
+    const tab = await this.#load(path);
+    if (!tab) return;
+    if (asked === this.#asked) {
+      this.activePath = path;
+    } else if (!this.panes.some(({ tabs }) => tabs.includes(tab))) {
+      // The user has gone on to something else meanwhile.
+      this.pane.tabs = [...this.pane.tabs, tab];
+      this.pane.active ??= tab;
+    }
   }
 
   /** The buffer of a note, which is opened if need be. */
@@ -624,6 +637,7 @@ export class Workspace {
 
   /** Goes back to the active note. */
   hideView() {
+    this.#asked++;
     for (const pane of this.panes) pane.view = null;
     this.focusEditor();
   }
