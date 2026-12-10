@@ -800,6 +800,23 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_replacement_of_the_same_size_and_modification_time_is_noticed() {
+        let mut f = Fixture::new();
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for (name, text) in [("a.md", "1"), ("b.md", "2")] {
+            f.write(name, text);
+            let file = fs::File::options().write(true).open(f.dir.path().join(name)).unwrap();
+            file.set_modified(long_ago).unwrap();
+        }
+        // The first sync records the files and the second learns their times.
+        f.session.sync().unwrap();
+        f.session.sync().unwrap();
+        fs::rename(f.dir.path().join("b.md"), f.dir.path().join("a.md")).unwrap();
+        assert_eq!(f.session.sync().unwrap(), [path("a.md"), path("b.md")]);
+    }
+
     #[test]
     fn an_outside_edit_during_a_turn_keeps_both_sides() {
         let mut f = Fixture::new();

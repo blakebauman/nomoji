@@ -3,6 +3,8 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+#[cfg(unix)]
+use std::time::Duration;
 use std::time::SystemTime;
 
 use sha2::{Digest, Sha256};
@@ -75,7 +77,9 @@ pub struct Entry {
     pub path: VaultPath,
     pub kind: EntryKind,
     pub bytes: u64,
-    pub modified: Option<SystemTime>,
+    /// When the file last changed, if known. Unix keeps a time for this that programs cannot set,
+    /// unlike the modification time.
+    pub changed: Option<SystemTime>,
 }
 
 #[derive(Debug, Default)]
@@ -143,8 +147,8 @@ impl Vault {
                     scan.skipped.push(fs_path);
                     continue;
                 };
-                let modified = meta.modified().ok();
-                scan.entries.push(Entry { path, kind, bytes: meta.len(), modified });
+                let changed = changed(&meta);
+                scan.entries.push(Entry { path, kind, bytes: meta.len(), changed });
             }
         }
         scan.entries.sort_by(|a, b| a.path.cmp(&b.path));
@@ -319,6 +323,19 @@ pub fn move_to_trash(path: &Path) -> io::Result<()> {
         context.set_delete_method(DeleteMethod::NsFileManager);
     }
     context.delete(path).map_err(io::Error::other)
+}
+
+#[cfg(unix)]
+fn changed(meta: &fs::Metadata) -> Option<SystemTime> {
+    use std::os::unix::fs::MetadataExt;
+    let seconds = Duration::from_secs(meta.ctime().try_into().ok()?);
+    let nanos = Duration::from_nanos(meta.ctime_nsec().try_into().ok()?);
+    SystemTime::UNIX_EPOCH.checked_add(seconds + nanos)
+}
+
+#[cfg(not(unix))]
+fn changed(meta: &fs::Metadata) -> Option<SystemTime> {
+    meta.modified().ok()
 }
 
 fn exists_or_io(error: io::Error, path: &VaultPath) -> VaultError {

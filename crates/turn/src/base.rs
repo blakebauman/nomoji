@@ -4,7 +4,7 @@
 //! outside edits made before it is rebuilt.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use nomoji_vault::{ContentHash, EntryKind, Vault, VaultError, VaultPath};
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,8 @@ const MANIFEST: &str = "cache/base.json";
 
 /// Larger files are tracked by hash, without a copy of their content.
 const MAX_COPY: usize = 4 * 1024 * 1024;
+
+const TIME_PRECISION: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Base {
@@ -35,8 +37,9 @@ pub(crate) struct Base {
 struct Known {
     #[serde(flatten)]
     version: FileVersion,
-    /// Nanoseconds since 1970. `None` means the content must be read to check it.
-    modified: Option<u64>,
+    /// When the file last changed, in nanoseconds since 1970. `None` means the content must be read
+    /// to check it.
+    changed: Option<u64>,
 }
 
 impl Base {
@@ -68,7 +71,7 @@ impl Base {
     /// Accepts `change` without reading the disk.
     pub fn assume(&mut self, change: &Change) {
         if let Some(version) = change.after.clone() {
-            self.files.insert(change.path.clone(), Known { version, modified: None });
+            self.files.insert(change.path.clone(), Known { version, changed: None });
         }
     }
 
@@ -79,7 +82,7 @@ impl Base {
             // Without the copy, the next outside edit simply has no diff.
             let _ = vault.write_cache(&copy_name(&version.sha256), bytes);
         }
-        let known = Known { version, modified: None };
+        let known = Known { version, changed: None };
         if let Some(old) = self.files.insert(path.to_string(), known) {
             self.drop_copy(vault, &old.version.sha256);
         }
@@ -108,6 +111,7 @@ impl Base {
     /// time, there is nothing to compare with and this accepts everything.
     pub fn detect(&mut self, vault: &Vault) -> Result<Vec<Change>, SessionError> {
         self.pending.clear();
+        let started = SystemTime::now();
         let scan = vault.scan()?;
         let mut seen = HashSet::new();
         let mut changes = Vec::new();
@@ -116,11 +120,14 @@ impl Base {
             let key = entry.path.to_string();
             seen.insert(key.clone());
             let known = self.files.get(&key);
-            let modified = entry.modified.and_then(nanos);
+            // Some filesystems round times to as much as two seconds, so a file that changed more
+            // recently than that could change again without showing it.
+            let settled = |time: &SystemTime| {
+                started.duration_since(*time).is_ok_and(|age| age > TIME_PRECISION)
+            };
+            let changed = entry.changed.filter(settled).and_then(nanos);
             if known.is_some_and(|known| {
-                modified.is_some()
-                    && known.modified == modified
-                    && known.version.bytes == entry.bytes
+                changed.is_some() && known.changed == changed && known.version.bytes == entry.bytes
             }) {
                 continue;
             }
@@ -135,7 +142,7 @@ impl Base {
                 Some(known) if known.version == version => {
                     // A write during the read would leave a different size or time behind, so
                     // this can only skip content that was read.
-                    self.files.insert(key, Known { version, modified });
+                    self.files.insert(key, Known { version, changed });
                     continue;
                 }
                 Some(known) => {
@@ -145,7 +152,7 @@ impl Base {
                 }
                 None if !self.ready => {
                     self.put(vault, &entry.path, &bytes);
-                    self.files.insert(key, Known { version, modified });
+                    self.files.insert(key, Known { version, changed });
                     continue;
                 }
                 None => created.push((entry.path, version)),
