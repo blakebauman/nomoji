@@ -65,7 +65,7 @@ test("typing / or @ on an empty line inserts", async ({ page, vault }) => {
   await page.keyboard.type("Oth");
   await expect(page.getByRole("option", { name: "Other" })).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect.poll(() => readFile(vault.file("a.md"), "utf8")).toMatch(/^\[\[Other\]\]\n?$/);
+  await expect.poll(() => readFile(vault.file("a.md"), "utf8")).toBe("[[Other]]");
 });
 
 test("focus, typewriter and source modes", async ({ page, vault }) => {
@@ -103,4 +103,11 @@ test("focus, typewriter and source modes", async ({ page, vault }) => {
       return Math.abs(line.top + line.height / 2 - (area.top + area.height / 2));
     });
   await expect.poll(middle).toBeLessThan(30);
+});
+
+test("typing over several lines leaves only what was typed", async ({ page, vault }) => {
+  await write(page, vault, "one\ntwo\nthree");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("new");
+  await expect.poll(() => readFile(vault.file("a.md"), "utf8")).toBe("new");
 });

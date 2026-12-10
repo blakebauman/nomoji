@@ -13,7 +13,7 @@ catalog:
   "@codemirror/language": ^6.13.1
   "@codemirror/language-data": ^6.5.2
   "@codemirror/state": ^6.7.6
-  "@codemirror/view": ^6.44.2
+  "@codemirror/view": ^6.44.3
   "@fontsource-variable/open-sans": ^5.3.1
   "@lezer/common": ^1.5.7
   "@lezer/highlight": ^1.2.5
