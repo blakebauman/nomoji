@@ -3,7 +3,6 @@
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
-use std::process::exit;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use std::{fs, thread};
@@ -43,6 +42,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         plugin_origin: None,
     };
     let app = nomoji_desktop::build(tauri::Builder::<tauri::Wry>::default(), context, system)?;
+    let handle = app.handle().clone();
     thread::spawn(move || {
         let problems = match wait_for(&vault.join("Result.md")) {
             Some(result) => {
@@ -55,7 +55,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         for problem in &problems {
             eprintln!("{problem}");
         }
-        exit(i32::from(!problems.is_empty()));
+        // Ending the process from here could crash the system's own threads.
+        handle.exit(i32::from(!problems.is_empty()));
     });
     app.run(|_, _| {});
     Ok(())
