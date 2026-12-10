@@ -67,7 +67,7 @@ export interface Ribbon {
 
 export interface RibbonButton {
   readonly name: string;
-  /** The `d` of an SVG path that is drawn as a line, in a square of 16 by 16. */
+  /** The `d` of an SVG path, drawn as [Lucide](https://lucide.dev) icons are: a line in a square of 24 by 24. */
   readonly icon: string;
   readonly run: () => unknown;
 }
@@ -96,7 +96,7 @@ export interface Sidebar {
 
 export interface SidebarView {
   readonly name: string;
-  /** The `d` of an SVG path that is drawn as a line, in a square of 16 by 16. */
+  /** The `d` of an SVG path, drawn as [Lucide](https://lucide.dev) icons are: a line in a square of 24 by 24. */
   readonly icon: string;
   /** Called each time the user goes to the view. */
   readonly show: Show;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import X from "@lucide/svelte/icons/x";
   import { tick } from "svelte";
   import PluginSettings from "../../plugin-host/PluginSettings.svelte";
   import Shown from "../../plugin-host/Shown.svelte";
@@ -54,9 +55,7 @@
   <header>
     <h2 id="settings-title" tabindex="-1" bind:this={heading}>Settings for {workspace.vault?.name}</h2>
     <button class="icon-button" aria-label="Close" title="Close (Esc)" onclick={() => workspace.hideView()}>
-      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-        <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" />
-      </svg>
+      <X size={14} />
     </button>
   </header>
   {#if tabs.length}

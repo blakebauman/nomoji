@@ -1,4 +1,5 @@
 <script lang="ts">
+  import X from "@lucide/svelte/icons/x";
   import { commands, type RevertInfo, type RevertResolution, type TurnDetails } from "@nomoji/ipc";
   import { createEditor } from "@nomoji/editor";
   import { tick } from "svelte";
@@ -193,9 +194,7 @@
           {/if}
         {/if}
         <button class="icon-button" aria-label="Close" title="Close (Esc)" onclick={() => workspace.hideView()}>
-          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-            <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" />
-          </svg>
+          <X size={14} />
         </button>
       </div>
     </header>

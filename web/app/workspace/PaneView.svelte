@@ -1,4 +1,7 @@
 <script lang="ts">
+  import X from "@lucide/svelte/icons/x";
+  import Columns2 from "@lucide/svelte/icons/columns-2";
+  import PanelRight from "@lucide/svelte/icons/panel-right";
   import AgentView from "../features/agents/AgentView.svelte";
   import SettingsView from "../features/settings/SettingsView.svelte";
   import TurnView from "../features/turn-timeline/TurnView.svelte";
@@ -56,15 +59,11 @@
         workspace.split(false);
       }}
     >
-      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-        <path d="M1.5 2.5h13v11h-13zM8 2.5v11" />
-      </svg>
+      <Columns2 size={16} />
     </button>
     {#if several}
       <button class="icon-button" aria-label="Close pane" title="Close pane" onclick={() => workspace.closePane(pane)}>
-        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-          <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" />
-        </svg>
+        <X size={14} />
       </button>
     {/if}
     {#if corner}
@@ -75,9 +74,7 @@
         title="Backlinks ({describe("Mod+Shift+B")}) and history ({describe("Mod+Shift+H")})"
         onclick={() => (workspace.details = workspace.details === null ? "backlinks" : null)}
       >
-        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-          <path d="M1.5 2.5h13v11h-13zM10 2.5v11" />
-        </svg>
+        <PanelRight size={16} />
       </button>
     {/if}
   </header>

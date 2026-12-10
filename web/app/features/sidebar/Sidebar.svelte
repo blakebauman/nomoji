@@ -1,5 +1,12 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import Bot from "@lucide/svelte/icons/bot";
+  import Files from "@lucide/svelte/icons/files";
+  import History from "@lucide/svelte/icons/rotate-ccw-clock";
+  import Inbox from "@lucide/svelte/icons/inbox";
+  import SearchIcon from "@lucide/svelte/icons/search";
+  import TagsIcon from "@lucide/svelte/icons/tags";
+  import PluginIcon from "../../plugin-host/PluginIcon.svelte";
+  import { type Component, tick } from "svelte";
   import type { Workspace } from "../../workspace/workspace.svelte";
   import AgentList from "../agents/AgentList.svelte";
   import ReviewInbox from "../review-inbox/ReviewInbox.svelte";
@@ -12,18 +19,19 @@
   const { workspace }: { workspace: Workspace } = $props();
 
   const PANES = [
-    { id: "files", name: "Files", icon: "M1.5 13V3h4.2l1.5 2h7.3v8z" },
-    { id: "search", name: "Search", icon: "M11.5 7a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM10.3 10.3 14 14" },
-    { id: "tags", name: "Tags", icon: "M6.5 2 5 14M11 2 9.5 14M2.5 5.5h11M2.5 10.5h11" },
-    { id: "history", name: "History", icon: "M2.6 5.2A6 6 0 1 1 2 8M2.2 2.2v3.2h3.2M8 4.5V8l2.5 1.5" },
-    { id: "review", name: "Review", icon: "M1.5 9.5h4l1 2h3l1-2h4M3.5 2.5h9l2 7v4h-13v-4z" },
-    { id: "agents", name: "Agents", icon: "M3 6.5h10v7H3zM8 6.5V3M6.5 2.5h3M6 9.5v1M10 9.5v1" },
+    { id: "files", name: "Files", icon: Files },
+    { id: "search", name: "Search", icon: SearchIcon },
+    { id: "tags", name: "Tags", icon: TagsIcon },
+    { id: "history", name: "History", icon: History },
+    { id: "review", name: "Review", icon: Inbox },
+    { id: "agents", name: "Agents", icon: Bot },
   ] as const;
   type Pane = (typeof PANES)[number]["id"];
   interface Tab {
     id: string;
     name: string;
-    icon: string;
+    /** The path of one, if a plugin gave it. */
+    icon: Component<{ size?: number }> | string;
   }
 
   const { plugins } = $derived(workspace);
@@ -137,18 +145,19 @@
         tabindex={id === pane ? 0 : -1}
         onclick={() => (id === "search" ? showSearch() : (wanted = id))}
       >
-        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-          <path d={icon} />
-        </svg>
+        {#if typeof icon === "string"}
+          <PluginIcon path={icon} />
+        {:else}
+          {@const Icon = icon}
+          <Icon size={16} />
+        {/if}
         {#if count}<span class="count" aria-hidden="true">{count > 99 ? "99+" : count}</span>{/if}
       </button>
     {/each}
   </div>
   {#each plugins.ribbon.all as { key, item } (key)}
     <button class="icon-button" aria-label={item.name} title={item.name} onclick={() => item.run()}>
-      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-        <path d={item.icon} />
-      </svg>
+      <PluginIcon path={item.icon} />
     </button>
   {/each}
   </div>

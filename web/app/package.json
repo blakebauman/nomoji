@@ -18,6 +18,7 @@
     "katex": "^0.19.1"
   },
   "devDependencies": {
+    "@lucide/svelte": "^1.89.0",
     "@playwright/test": "^1.65.2",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "^24.0.0",

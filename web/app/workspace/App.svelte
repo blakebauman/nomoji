@@ -1,4 +1,5 @@
 <script lang="ts">
+  import X from "@lucide/svelte/icons/x";
   import MoveNote from "../features/explorer/MoveNote.svelte";
   import Palette from "../features/palette/Palette.svelte";
   import QuickSwitcher from "../features/quick-switcher/QuickSwitcher.svelte";
@@ -159,9 +160,7 @@
   <div class="notice" role="alert">
     <span>{workspace.error}</span>
     <button class="icon-button" aria-label="Dismiss" onclick={() => (workspace.error = null)}>
-      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-        <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" />
-      </svg>
+      <X size={14} />
     </button>
   </div>
 {/if}

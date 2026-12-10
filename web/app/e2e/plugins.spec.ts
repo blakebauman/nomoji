@@ -101,8 +101,8 @@ export default {
     // The app's own comes first.
     api.commands.add({ id: "rude", name: "Be rude", shortcut: "Mod+P", run: () => status.set("rude") });
     api.commands.add({ id: "fail", name: "Fail", run: () => { throw new Error("oh no"); } });
-    api.ribbon.add({ name: "Ring", icon: "M2 2h12", run: () => status.set("rung") });
-    api.sidebar.add({ name: "Outline", icon: "M2 2h12", show: (element) => {
+    api.ribbon.add({ name: "Ring", icon: "M4 4h16", run: () => status.set("rung") });
+    api.sidebar.add({ name: "Outline", icon: "M4 4h16", show: (element) => {
       element.textContent = api.notes.list().join(", ");
       return () => status.set("hidden");
     } });

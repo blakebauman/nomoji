@@ -1,4 +1,5 @@
 <script lang="ts">
+  import X from "@lucide/svelte/icons/x";
   import { tick } from "svelte";
   import { title } from "./paths";
   import type { Pane, Workspace } from "./workspace.svelte";
@@ -57,9 +58,7 @@
           aria-label="Close {title(tab.path)}"
           onclick={() => workspace.closeTab(tab.path, pane)}
         >
-          <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">
-            <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" />
-          </svg>
+          <X size={12} />
         </button>
       </div>
     {/each}

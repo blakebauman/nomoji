@@ -1,4 +1,7 @@
 <script lang="ts">
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import FilePlus from "@lucide/svelte/icons/file-plus";
+  import FolderPlus from "@lucide/svelte/icons/folder-plus";
   import VaultMenu from "./VaultMenu.svelte";
   import { tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
@@ -237,14 +240,10 @@
   <header>
     <VaultMenu {workspace} />
     <button class="icon-button" title="New note" aria-label="New note" onclick={newNote}>
-      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-        <path d="M9 2H3.5v12h9V5.5zM9 2v3.5h3.5M8 8v4M6 10h4" />
-      </svg>
+      <FilePlus size={16} />
     </button>
     <button class="icon-button" title="New folder" aria-label="New folder" onclick={newFolder}>
-      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-        <path d="M1.5 13V3h4.2l1.5 2h7.3v8zM8 7.2v4M6 9.2h4" />
-      </svg>
+      <FolderPlus size={16} />
     </button>
   </header>
 
@@ -285,11 +284,9 @@
         ondragend={() => (dragging = dropFolder = null)}
         ondragover={(event) => dragOver(event, row.folder ? row.path : parent(row.path))}
       >
-        <svg class="chevron" class:open viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-          {#if row.folder}
-            <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" />
-          {/if}
-        </svg>
+        <div class="chevron" class:open>
+          {#if row.folder}<ChevronRight size={14} />{/if}
+        </div>
         {#if renaming === row.path}
           <input
             aria-label="New name for {title(row.path)}"
@@ -391,7 +388,10 @@
   }
 
   .chevron {
+    display: grid;
     flex: none;
+    width: 14px;
+    height: 14px;
     color: var(--muted);
   }
 

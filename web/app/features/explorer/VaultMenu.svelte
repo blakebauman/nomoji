@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import type { Workspace } from "../../workspace/workspace.svelte";
 
   const { workspace }: { workspace: Workspace } = $props();
@@ -40,9 +41,7 @@
   onclick={open}
 >
   <span>{workspace.vault?.name}</span>
-  <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-    <path d="M3 6l5 5 5-5" />
-  </svg>
+  <ChevronDown size={12} />
 </button>
 
 <div class="menu" role="menu" tabindex="-1" popover="auto" bind:this={menu} onkeydown={key}>
@@ -88,7 +87,7 @@
     white-space: nowrap;
   }
 
-  svg {
+  button > :global(svg) {
     flex: none;
     color: var(--muted);
   }

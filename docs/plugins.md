@@ -94,6 +94,8 @@ While you work on it, choose **Look for plugins again** in Settings after each c
 
 Everything that `add` and the like return takes back what was added. When the plugin stops, NOMOJI takes back the rest. Anything that the plugin did without the API, it has to undo in `stop()`.
 
+Icons are drawn as those of [Lucide](https://lucide.dev), which NOMOJI uses, so a path from one of them fits in.
+
 NOMOJI's own shortcuts come before those of plugins.
 
 ### Change notes
