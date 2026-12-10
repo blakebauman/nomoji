@@ -1,6 +1,9 @@
 // Enforces the dependency rules between crates and packages. Run with `pnpm check:architecture`.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+process.chdir(fileURLToPath(new URL("../..", import.meta.url)));
 
 const errors = [];
 
@@ -39,6 +42,7 @@ for (const crate of metadata.packages) {
 
 // The dependencies, of any kind, each package may declare.
 const PACKAGES = {
+  web: /./,
   "web/app": /./,
   "web/editor": /^(@codemirror\/|@lezer\/|@nomoji\/ipc$)/,
   "web/ipc": /^@tauri-apps\/api$/,
@@ -46,14 +50,19 @@ const PACKAGES = {
   "web/plugins/word-count": /^@nomoji\/plugin-api$/,
 };
 
-// All TypeScript lives in `web/`: docs/decisions/0004-web-directory.md.
+// All TypeScript and its tooling lives in `web/`: docs/decisions/0004-web-directory.md.
 const tracked = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], {
   encoding: "utf8",
   maxBuffer: 64 * 1024 * 1024,
 }).split("\n");
 for (const file of tracked) {
   if (file.startsWith("web/") || !existsSync(file)) continue;
-  if (/\.([cm]?[jt]sx?|svelte|css|html)$/.test(file)) errors.push(`${file} must live in web/`);
+  if (
+    /\.([cm]?[jt]sx?|svelte|css|html)$|(^|\/)(package\.json|pnpm-[^/]*\.yaml|biome\.json)$/.test(
+      file,
+    )
+  )
+    errors.push(`${file} must live in web/`);
 }
 
 for (const file of tracked) {

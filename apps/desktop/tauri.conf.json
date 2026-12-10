@@ -6,8 +6,8 @@
   "build": {
     "devUrl": "http://localhost:1420",
     "frontendDist": "../../web/app/dist",
-    "beforeDevCommand": "pnpm --filter @nomoji/ui dev",
-    "beforeBuildCommand": "pnpm --filter @nomoji/ui build"
+    "beforeDevCommand": { "script": "pnpm dev", "cwd": "../../web/app" },
+    "beforeBuildCommand": { "script": "pnpm build", "cwd": "../../web/app" }
   },
   "app": {
     "windows": [{ "label": "main", "title": "NOMOJI", "width": 1100, "height": 720 }],

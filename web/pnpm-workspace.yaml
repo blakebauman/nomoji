@@ -1,0 +1,6 @@
+packages:
+  - app
+  - editor
+  - ipc
+  - plugin-api
+  - plugins/*

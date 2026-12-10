@@ -7,12 +7,12 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "tauri dev",
-    "build": "tauri build",
+    "dev": "cd ../apps/desktop && tauri dev",
+    "build": "cd ../apps/desktop && tauri build",
     "gen:ipc": "cargo run -q -p nomoji-desktop --example export-bindings",
-    "check:ipc": "pnpm gen:ipc && git diff --exit-code -- web/ipc/src",
-    "check:architecture": "node web/scripts/check-architecture.mjs",
-    "lint": "biome ci . && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings",
+    "check:ipc": "pnpm gen:ipc && git diff --exit-code -- ipc/src",
+    "check:architecture": "node scripts/check-architecture.mjs",
+    "lint": "biome ci . && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings",
     "typecheck": "pnpm -r typecheck",
     "test": "cargo test --workspace && pnpm -r test",
     "test:e2e": "pnpm --filter @nomoji/ui test:e2e"

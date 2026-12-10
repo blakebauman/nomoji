@@ -1,4 +1,4 @@
-# 0004: All TypeScript lives in `web/`
+# 0004: All TypeScript and its tooling live in `web/`
 
 Status: accepted, 2026-12-09
 
@@ -18,8 +18,9 @@ web/
   scripts/        repository checks
 ```
 
-`package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` and `biome.json` stay at the root so that `pnpm dev` works from there.
+`package.json`, the pnpm workspace and lockfile, and `biome.json` are in `web/` too, so the root holds only Cargo files.
 
 ## Consequences
 
-`web/scripts/check-architecture.mjs` fails on frontend source files outside `web/`.
+- `web/scripts/check-architecture.mjs` fails on frontend source or tooling outside `web/`.
+- pnpm commands run from `web/`, or from the root as `pnpm -C web dev`.

@@ -7,9 +7,12 @@ A local-first markdown knowledge base where people and AI agents work in the sam
 You need Node 24 or later, pnpm 10, Rust (the version in `rust-toolchain.toml` installs itself through rustup), and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
 
 ```sh
+cd web
 pnpm install
 pnpm dev
 ```
+
+Run these from `web/`:
 
 | Command                   | What it does                                                                                 |
 | ------------------------- | -------------------------------------------------------------------------------------------- |
@@ -23,6 +26,6 @@ pnpm dev
 | `pnpm check:ipc`          | Fail if `web/ipc` is out of date                                                             |
 | `pnpm check:architecture` | Fail on a forbidden dependency                                                               |
 
-Rust is in `crates/` (the core) and `apps/desktop/` (the Tauri shell). TypeScript is in `web/`.
+Rust is in `crates/` (the core) and `apps/desktop/` (the Tauri shell). TypeScript and its tooling are in `web/`.
 
 Design decisions are in `docs/decisions/` and milestone plans are in `docs/plans/`.
