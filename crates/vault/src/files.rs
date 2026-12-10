@@ -234,6 +234,7 @@ impl Vault {
     fn temp_file(&self, bytes: &[u8]) -> io::Result<NamedTempFile> {
         let dir = self.root.join(".nomoji").join("tmp");
         fs::create_dir_all(&dir)?;
+        #[cfg_attr(not(unix), expect(unused_mut))]
         let mut builder = tempfile::Builder::new();
         #[cfg(unix)]
         builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
