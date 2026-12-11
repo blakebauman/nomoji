@@ -211,7 +211,7 @@ test("agents can be changed and removed", async ({ page, vault }) => {
   await addAgent(page, "Helper", "", () => Promise.resolve());
   await expect(page.getByText("Can't change anything")).toBeVisible();
   await expect(page.getByLabel("Key for api.anthropic.com")).toBeVisible();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Settings" }).click();
   await page.getByRole("textbox", { name: "Notes it can change" }).fill("../up/**");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("alert")).toContainText("scope");
@@ -222,7 +222,7 @@ test("agents can be changed and removed", async ({ page, vault }) => {
   const saved = JSON.parse(await read(vault.file(".nomoji/agents.json")));
   expect(saved[0].permissions).toMatchObject({ write: ["Notes/**"], approve: { turns: true } });
 
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Remove…" }).click();
   await page.getByRole("button", { name: "Remove Helper" }).click();
   await expect(page.getByRole("button", { name: /^Helper/ })).toBeHidden();

@@ -250,7 +250,7 @@
     flex: 1;
     min-width: 160px;
     padding: 4px 8px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--edge);
     border-radius: var(--radius);
     background: var(--bg);
   }

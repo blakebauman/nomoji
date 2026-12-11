@@ -19,8 +19,14 @@ async function command(page: Page, name: string) {
   await page.getByRole("option", { name }).first().click();
 }
 
-async function switchOn(page: Page, name: string) {
+/** Opens the settings where plugins are. */
+async function settings(page: Page) {
   await page.keyboard.press("ControlOrMeta+,");
+  await page.getByRole("tab", { name: "Plugins" }).click();
+}
+
+async function switchOn(page: Page, name: string) {
+  await settings(page);
   await page.getByRole("checkbox", { name }).click();
   await page.getByRole("button", { name: `Switch on ${name}` }).click();
   await expect(page.getByRole("checkbox", { name })).toBeChecked();
@@ -83,7 +89,7 @@ test("word-count counts words, for the user and for agents", async ({ page, vaul
     (await ask("tools/list", {})).tools.map(({ name }: { name: string }) => name);
   expect(await names()).not.toContain("word-count__count_words");
   expect((await count("a.md")).error).toBe("noSuchTool");
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Settings" }).click();
   await page.getByRole("checkbox", { name: "tools that plugins add" }).check();
   await page.getByRole("button", { name: "Save" }).click();
   await expect.poll(names).toContain("word-count__count_words");
@@ -102,7 +108,7 @@ export default {
     api.commands.add({ id: "rude", name: "Be rude", shortcut: "Mod+P", run: () => status.set("rude") });
     api.commands.add({ id: "fail", name: "Fail", run: () => { throw new Error("oh no"); } });
     api.ribbon.add({ name: "Ring", icon: "M4 4h16", run: () => status.set("rung") });
-    api.sidebar.add({ name: "Outline", icon: "M4 4h16", show: (element) => {
+    api.sidebar.add({ name: "Contents", icon: "M4 4h16", show: (element) => {
       element.textContent = api.notes.list().join(", ");
       return () => status.set("hidden");
     } });
@@ -147,7 +153,7 @@ test("plugins add to the app until they are switched off", async ({ page, vault 
   await expect(greeting).toHaveValue("none");
   await greeting.fill("hi");
   await greeting.press("Tab");
-  await page.getByRole("tab", { name: "NOMOJI" }).click();
+  await page.getByRole("tab", { name: "Plugins" }).click();
   await page.getByRole("tab", { name: "Sample" }).click();
   await expect(greeting).toHaveValue("hi");
 
@@ -168,18 +174,18 @@ test("plugins add to the app until they are switched off", async ({ page, vault 
   await expect(status(page)).toHaveText("hello");
   await page.getByRole("button", { name: "Ring" }).click();
   await expect(status(page)).toHaveText("rung");
-  await page.getByRole("tab", { name: "Outline" }).click();
-  await expect(page.getByRole("tabpanel", { name: "Outline" })).toHaveText("a.md");
+  await page.getByRole("tab", { name: "Contents" }).click();
+  await expect(page.getByRole("tabpanel", { name: "Contents" })).toHaveText("a.md");
   await page.getByRole("tab", { name: "Files" }).click();
   await expect(status(page)).toHaveText("hidden");
   await command(page, "Sample: Fail");
   await expect(page.getByRole("alert")).toContainText("The plugin Sample failed: oh no");
   await page.getByRole("button", { name: "Dismiss" }).click();
 
-  await page.keyboard.press("ControlOrMeta+,");
+  await settings(page);
   await page.getByRole("checkbox", { name: "Sample" }).uncheck();
   await expect(status(page)).toBeHidden();
-  await expect(page.getByRole("tab", { name: "Outline" })).toBeHidden();
+  await expect(page.getByRole("tab", { name: "Contents" })).toBeHidden();
   await expect(page.getByRole("button", { name: "Ring" })).toBeHidden();
   await expect(page.getByRole("tab", { name: "Sample" })).toBeHidden();
   await tab(page, "a").click();
@@ -246,7 +252,7 @@ test("a plugin whose files change is off until the user allows it again", async 
   await page.reload();
   await expect(page.getByRole("tree")).toBeVisible();
   await expect(status(page)).toBeHidden();
-  await page.keyboard.press("ControlOrMeta+,");
+  await settings(page);
   const box = page.getByRole("checkbox", { name: "Sample" });
   await box.click();
   await page.getByRole("button", { name: "Cancel" }).click();
@@ -261,7 +267,7 @@ test("a plugin that can't start says why, and one that hangs the app is switched
 }) => {
   await addPlugin(vault, "sample", `export default { start() { throw new Error("no luck"); } };`);
   await open(page, vault, { "a.md": "x" });
-  await page.keyboard.press("ControlOrMeta+,");
+  await settings(page);
   await page.getByRole("checkbox", { name: "Sample" }).click();
   await page.getByRole("button", { name: "Switch on Sample" }).click();
   await expect(page.getByText("It couldn't start: no luck")).toBeVisible();
@@ -279,6 +285,6 @@ test("a plugin that can't start says why, and one that hangs the app is switched
   );
   await page.reload();
   await expect(page.getByRole("alert")).toContainText("so it's off now");
-  await page.keyboard.press("ControlOrMeta+,");
+  await settings(page);
   await expect(page.getByRole("checkbox", { name: "Sample" })).not.toBeChecked();
 });

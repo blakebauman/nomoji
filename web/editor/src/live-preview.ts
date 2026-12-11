@@ -1,5 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
-import type { EditorState, Range } from "@codemirror/state";
+import type { EditorState, Range, Text } from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -78,7 +78,7 @@ const IMAGE = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
 const FRONTMATTER_LINES = 200;
 
 /** Where the frontmatter ends, or 0 if there is none. */
-function frontmatterEnd({ doc }: EditorState): number {
+export function frontmatterEnd({ doc }: { doc: Text }): number {
   if (doc.line(1).text.trimEnd() !== "---") return 0;
   for (let number = 2; number <= Math.min(doc.lines, FRONTMATTER_LINES); number++) {
     const line = doc.line(number);
@@ -88,6 +88,8 @@ function frontmatterEnd({ doc }: EditorState): number {
 }
 
 const codeLine = Decoration.line({ class: "cm-codeblock" });
+const codeStart = Decoration.line({ class: "cm-codeblock-start" });
+const codeEnd = Decoration.line({ class: "cm-codeblock-end" });
 
 class Bullet extends WidgetType {
   override toDOM() {
@@ -308,6 +310,8 @@ export function decorate(
           }
           case "FencedCode":
             eachLine(node.from, node.to, codeLine);
+            found.push(codeStart.range(doc.lineAt(node.from).from));
+            found.push(codeEnd.range(doc.lineAt(node.to).from));
             break;
           case "ListMark": {
             const item = node.parent;

@@ -1,7 +1,12 @@
 <script lang="ts">
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import FileIcon from "@lucide/svelte/icons/file";
   import FilePlus from "@lucide/svelte/icons/file-plus";
+  import FileText from "@lucide/svelte/icons/file-text";
+  import Folder from "@lucide/svelte/icons/folder";
+  import FolderOpen from "@lucide/svelte/icons/folder-open";
   import FolderPlus from "@lucide/svelte/icons/folder-plus";
+  import OpenNotes from "./OpenNotes.svelte";
   import VaultMenu from "./VaultMenu.svelte";
   import { tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
@@ -247,6 +252,7 @@
     </button>
   </header>
 
+  <OpenNotes {workspace} />
   <ul
     role="tree"
     aria-label={workspace.vault?.name}
@@ -286,6 +292,12 @@
       >
         <div class="chevron" class:open>
           {#if row.folder}<ChevronRight size={14} />{/if}
+        </div>
+        <div class="kind">
+          {#if row.folder && open}<FolderOpen size={15} />
+          {:else if row.folder}<Folder size={15} />
+          {:else if row.path.endsWith(".md")}<FileText size={15} />
+          {:else}<FileIcon size={15} />{/if}
         </div>
         {#if renaming === row.path}
           <input
@@ -343,13 +355,14 @@
     flex: none;
     gap: 2px;
     height: 38px;
-    padding: 0 6px;
+    padding: 0 6px 0 7px;
+    border-bottom: 1px solid var(--line);
   }
 
   ul {
     flex: 1;
     margin: 0;
-    padding: 2px 6px 24px;
+    padding: 2px 0 24px;
     overflow-y: auto;
     list-style: none;
   }
@@ -357,11 +370,10 @@
   li {
     display: flex;
     align-items: center;
-    gap: 4px;
-    height: 26px;
-    padding-right: 6px;
-    padding-left: calc(4px + (var(--level) - 1) * 14px);
-    border-radius: var(--radius);
+    gap: 5px;
+    height: 30px;
+    padding-right: 15px;
+    padding-left: calc(12px + (var(--level) - 1) * 14px);
     cursor: default;
   }
 
@@ -374,6 +386,11 @@
     background: var(--selected);
   }
 
+  [aria-selected="true"],
+  [aria-selected="true"] .kind {
+    color: var(--accent);
+  }
+
   .drop {
     box-shadow: inset 0 0 0 2px var(--accent);
   }
@@ -383,7 +400,7 @@
   }
 
   .empty {
-    padding-left: 8px;
+    padding-left: 15px;
     color: var(--muted);
   }
 
@@ -392,6 +409,13 @@
     flex: none;
     width: 14px;
     height: 14px;
+    color: var(--muted);
+  }
+
+  .kind {
+    display: grid;
+    flex: none;
+    margin-right: 2px;
     color: var(--muted);
   }
 
@@ -432,8 +456,8 @@
     margin: 0;
     padding: 4px;
     border: 1px solid var(--line);
-    border-radius: 7px;
-    background: var(--bg);
+    border-radius: 10px;
+    background: var(--popover);
     color: var(--ink);
     box-shadow: 0 6px 20px oklch(0 0 0 / 0.16);
   }
@@ -444,7 +468,7 @@
     max-width: 260px;
     padding: 5px 10px;
     overflow: hidden;
-    border-radius: 4px;
+    border-radius: 6px;
     text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -1,8 +1,14 @@
 <script lang="ts">
+  import Blocks from "@lucide/svelte/icons/blocks";
+  import Braces from "@lucide/svelte/icons/braces";
+  import Palette from "@lucide/svelte/icons/palette";
+  import PenLine from "@lucide/svelte/icons/pen-line";
+  import Puzzle from "@lucide/svelte/icons/puzzle";
   import X from "@lucide/svelte/icons/x";
   import { tick } from "svelte";
   import PluginSettings from "../../plugin-host/PluginSettings.svelte";
   import Shown from "../../plugin-host/Shown.svelte";
+  import { THEMES } from "./themes";
   import type { Workspace } from "../../workspace/workspace.svelte";
 
   const { workspace }: { workspace: Workspace } = $props();
@@ -10,25 +16,33 @@
   const values = $derived(settings.values);
   let heading: HTMLElement;
   let list = $state<HTMLElement>();
-  const tabs = $derived(workspace.plugins.tabs.all);
-  /** The plugin's tab that is shown, unless it is the app's own. */
-  let chosen = $state<string | null>(null);
-  const tab = $derived(tabs.find(({ key }) => key === chosen) ?? null);
+  const added = $derived(workspace.plugins.tabs.all);
+  const sections = $derived([
+    { key: "appearance", name: "Appearance", icon: Palette },
+    { key: "editing", name: "Editing", icon: PenLine },
+    { key: "snippets", name: "CSS snippets", icon: Braces },
+    { key: "plugins", name: "Plugins", icon: Puzzle },
+    ...added.map(({ key, item }) => ({ key: `plugin:${key}`, name: item.name, icon: Blocks })),
+  ]);
+  let chosen = $state("appearance");
+  // A plugin that is switched off takes its section along.
+  const section = $derived(sections.some(({ key }) => key === chosen) ? chosen : "plugins");
+  const tab = $derived(added.find(({ key }) => `plugin:${key}` === section));
 
   async function turnTabs(event: KeyboardEvent) {
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (!step) return;
     event.preventDefault();
-    const keys = [null, ...tabs.map(({ key }) => key)];
-    chosen = keys[(keys.indexOf(tab?.key ?? null) + step + keys.length) % keys.length] ?? null;
+    const at = sections.findIndex(({ key }) => key === section);
+    chosen = sections[(at + step + sections.length) % sections.length]?.key ?? section;
     await tick();
     list?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
   }
 
-  const THEMES = [
-    { id: "system", name: "As the computer is set" },
-    { id: "light", name: "Light" },
-    { id: "dark", name: "Dark" },
+  const MODES = [
+    { id: "focus", name: "Focus mode", about: "Fades all but the paragraph you're in" },
+    { id: "typewriter", name: "Typewriter mode", about: "Keeps the line you're on in the middle" },
+    { id: "source", name: "Source mode", about: "Shows the Markdown as it's written" },
   ] as const;
 
   // It takes the place of what the user was doing.
@@ -51,47 +65,49 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="view" aria-labelledby="settings-title" onkeydown={keydown}>
+<section class="view" tabindex="-1" aria-labelledby="settings-title" onkeydown={keydown}>
   <header>
     <h2 id="settings-title" tabindex="-1" bind:this={heading}>Settings for {workspace.vault?.name}</h2>
     <button class="icon-button" aria-label="Close" title="Close (Esc)" onclick={() => workspace.hideView()}>
       <X size={14} />
     </button>
   </header>
-  {#if tabs.length}
-    <div class="tabs" role="tablist" aria-label="Settings" tabindex="-1" bind:this={list} onkeydown={turnTabs}>
-      {#each [null, ...tabs] as each (each?.key ?? "")}
-        <button
-          role="tab"
-          id="settings-tab-{each?.key ?? 'app'}"
-          aria-selected={each === tab}
-          aria-controls="settings-body"
-          tabindex={each === tab ? 0 : -1}
-          onclick={() => (chosen = each?.key ?? null)}
-        >{each?.item.name ?? "NOMOJI"}</button>
-      {/each}
-    </div>
-  {/if}
-  <div
-    class="body"
-    id="settings-body"
-    role={tabs.length ? "tabpanel" : undefined}
-    aria-labelledby={tabs.length ? `settings-tab-${tab?.key ?? "app"}` : undefined}
-  >
+  <div class="columns">
+  <div class="sections" role="tablist" aria-label="Settings" aria-orientation="vertical" tabindex="-1" bind:this={list} onkeydown={turnTabs}>
+    {#each sections as { key, name, icon: Icon } (key)}
+      <button
+        role="tab"
+        id="settings-tab-{key}"
+        aria-selected={key === section}
+        aria-controls="settings-body"
+        tabindex={key === section ? 0 : -1}
+        onclick={() => (chosen = key)}
+       title={name}><Icon size={16} /><span>{name}</span></button>
+    {/each}
+  </div>
+  <div class="body" id="settings-body" role="tabpanel" aria-labelledby="settings-tab-{section}">
     {#if tab}
-      <Shown show={tab.item.show} />
-    {:else}
-    <label>
-      Theme
-      <select value={values.theme} onchange={(event) => {
-        const chosen = THEMES.find(({ id }) => id === event.currentTarget.value);
-        if (chosen) settings.change({ theme: chosen.id });
-      }}>
-        {#each THEMES as { id, name } (id)}
-          <option value={id}>{name}</option>
+      {#key tab.key}<Shown show={tab.item.show} />{/key}
+    {:else if section === "appearance"}
+    <fieldset>
+      <legend>Theme</legend>
+      <div class="themes">
+        {#each THEMES as { id, name, scheme } (id)}
+          <label class="theme">
+            <input type="radio" name="theme" value={id} checked={values.theme === id} onchange={() => settings.change({ theme: id })} />
+            <span class="swatch" aria-hidden="true">
+              {#each scheme ? [scheme] : ["light", "dark"] as shade (shade)}
+                <span class="sample" data-theme={id} style:color-scheme={shade}>
+                  <span class="side"></span>
+                  <span class="page"><b>Aa</b><i></i></span>
+                </span>
+              {/each}
+            </span>
+            <span>{name}</span>
+          </label>
         {/each}
-      </select>
-    </label>
+      </div>
+    </fieldset>
     <label>
       Text size
       <input type="number" required min="10" max="32" value={values.textSize} onchange={(event) => size("textSize", event.currentTarget)} />
@@ -100,11 +116,23 @@
       Line width
       <input type="number" required min="400" max="2000" step="20" value={values.lineWidth} onchange={(event) => size("lineWidth", event.currentTarget)} />
     </label>
+    {:else if section === "editing"}
     <label>
       Check spelling
       <input type="checkbox" checked={values.spellCheck} onchange={(event) => settings.change({ spellCheck: event.currentTarget.checked })} />
     </label>
 
+    <fieldset>
+      <legend>Modes</legend>
+      {#each MODES as { id, name, about } (id)}
+        <label>
+          <span>{name}<span class="about">{about}</span></span>
+          <input type="checkbox" aria-label={name} bind:checked={workspace.modes[id]} />
+        </label>
+      {/each}
+      <p>They stay on until NOMOJI closes.</p>
+    </fieldset>
+    {:else if section === "snippets"}
     <fieldset>
       <legend>CSS snippets</legend>
       {#each settings.snippets as { name } (name)}
@@ -121,13 +149,16 @@
       {/if}
     </fieldset>
 
+    {:else}
     <PluginSettings plugins={workspace.plugins} />
     {/if}
+  </div>
   </div>
 </section>
 
 <style>
   .view {
+    container: settings / inline-size;
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -151,41 +182,142 @@
     overflow-wrap: anywhere;
   }
 
+  .view:focus,
   h2:focus {
     outline: none;
   }
 
-  .tabs {
+  .columns {
     display: flex;
-    flex: none;
-    flex-wrap: wrap;
-    gap: 2px;
-    padding: 6px 18px;
-    border-bottom: 1px solid var(--line);
+    flex: 1;
+    min-height: 0;
   }
 
-  .tabs button {
-    padding: 3px 8px;
-    border: 0;
-    border-radius: var(--radius);
-    background: none;
+  .sections {
+    flex: 0 0 170px;
+    padding: 8px 0;
+    overflow-y: auto;
+    border-right: 1px solid var(--line);
+  }
+
+  .sections button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 36px;
+    padding: 4px 12px 4px 20px;
     color: var(--muted);
-    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    overflow-wrap: anywhere;
   }
 
-  .tabs button:hover {
+  .sections :global(svg) {
+    flex: none;
+  }
+
+  .sections button:hover {
     background: var(--hover);
   }
 
-  .tabs [aria-selected="true"] {
+  .sections [aria-selected="true"] {
     background: var(--selected);
+    color: var(--accent);
+  }
+
+  .themes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+    gap: 14px 12px;
+  }
+
+  .theme {
+    position: relative;
+    display: grid;
+    justify-content: stretch;
+    gap: 5px;
+  }
+
+  .theme input {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 1;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  .swatch {
+    display: flex;
+    height: 68px;
+    overflow: hidden;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius);
+  }
+
+  .theme:has(:checked) .swatch {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
+  .theme:has(:focus-visible) .swatch {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  .sample {
+    display: flex;
+    flex: 1;
+    background: var(--bg);
     color: var(--ink);
+  }
+
+  .side {
+    flex: 0 0 30%;
+    border-right: 1px solid var(--line);
+    background: var(--panel);
+  }
+
+  .page {
+    flex: 1;
+    padding: 10px 8px;
+  }
+
+  .page i {
+    display: block;
+    width: 80%;
+    height: 4px;
+    margin-top: 5px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+
+  @container settings (max-width: 420px) {
+    .sections {
+      flex-basis: 44px;
+    }
+
+    .sections button {
+      justify-content: center;
+      padding: 4px;
+    }
+
+    .sections span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
 
   .body {
     display: grid;
     flex: 1;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
+    min-width: 0;
     gap: 12px;
     min-height: 0;
     padding: 20px 24px 48px;
@@ -205,11 +337,10 @@
     overflow-wrap: anywhere;
   }
 
-  select,
   input[type="number"] {
     width: 200px;
     padding: 4px 8px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--edge);
     border-radius: var(--radius);
     background: var(--bg);
     color: var(--ink);
@@ -238,6 +369,11 @@
 
   p {
     margin: 0;
+    color: var(--muted);
+  }
+
+  .about {
+    display: block;
     color: var(--muted);
   }
 

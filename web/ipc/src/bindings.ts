@@ -701,7 +701,7 @@ export type TagInfo = {
 
 export type Theme = 
 /**  As the computer is set. */
-"system" | "light" | "dark";
+"system" | "light" | "dark" | "cadmiumLight" | "graphite" | "ulysses" | "cadmiumDark" | "materialDark" | "oneDark";
 
 /**  The last time an agent changed a note. */
 export type TouchInfo = {

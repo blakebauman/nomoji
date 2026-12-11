@@ -140,16 +140,20 @@ test("settings are kept in the vault", async ({ page, vault }) => {
   await open(page, vault, { "A.md": "one" });
   await row(page, "A").click();
   await page.keyboard.press("ControlOrMeta+,");
-  await page.getByRole("combobox", { name: "Theme" }).selectOption("dark");
+  await page.getByRole("radio", { name: "Graphite" }).check();
+  await expect(page.locator("html")).toHaveCSS("background-color", "rgb(247, 247, 247)");
+  await page.getByRole("radio", { name: "One Dark" }).check();
   await page.getByRole("spinbutton", { name: "Text size" }).fill("20");
+  await page.getByRole("tab", { name: "Appearance" }).press("ArrowDown");
   await page.getByRole("checkbox", { name: "Check spelling" }).uncheck();
   const saved = async () => JSON.parse((await read(vault.file(".nomoji/settings.json"))) || "{}");
-  await expect.poll(saved).toMatchObject({ theme: "dark", textSize: 20, spellCheck: false });
+  await expect.poll(saved).toMatchObject({ theme: "oneDark", textSize: 20, spellCheck: false });
   await page.keyboard.press("Escape");
   await expect.poll(() => read(vault.file(".nomoji/workspace.json"))).toContain("A.md");
   await page.reload();
   await expect(editor(page)).toHaveCSS("font-size", "20px");
   await expect(editor(page)).toHaveCSS("color-scheme", "dark");
+  await expect(page.locator("html")).toHaveCSS("background-color", "rgb(40, 44, 52)");
   await expect(editor(page)).toHaveAttribute("spellcheck", "false");
 });
 
@@ -159,6 +163,7 @@ test("a snippet stays off until it is switched on", async ({ page, vault }) => {
   await writeFile(vault.file(".nomoji/snippets/red.css"), ":root { --ink: rgb(255, 0, 0); }");
   await row(page, "A").click();
   await page.keyboard.press("ControlOrMeta+,");
+  await page.getByRole("tab", { name: "CSS snippets" }).click();
   const snippet = page.getByRole("checkbox", { name: "red" });
   await expect(snippet).not.toBeChecked();
   await expect(page.locator("html")).not.toHaveCSS("color", "rgb(255, 0, 0)");
