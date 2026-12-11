@@ -11,16 +11,18 @@ const QUIT: &str = "quit";
 /// too, under the ids that those have there.
 pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let name = &app.package_info().name;
+    // Otherwise macOS uses the program's name.
+    let about = AboutMetadata { name: Some(name.clone()), ..AboutMetadata::default() };
     let application = Submenu::with_items(
         app,
         name,
         true,
         &[
-            &Item::about(app, None, Some(AboutMetadata::default()))?,
+            &Item::about(app, Some(&format!("About {name}")), Some(about))?,
             &Item::separator(app)?,
             &Item::services(app, None)?,
             &Item::separator(app)?,
-            &Item::hide(app, None)?,
+            &Item::hide(app, Some(&format!("Hide {name}")))?,
             &Item::hide_others(app, None)?,
             &Item::show_all(app, None)?,
             &Item::separator(app)?,
