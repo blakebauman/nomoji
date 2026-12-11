@@ -217,7 +217,23 @@ export { expect };
 /** A row in the file list. */
 export const row = (page: Page, name: string) => page.getByRole("treeitem", { name, exact: true });
 
-export const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
+/** It may be a preview. */
+export const tab = (page: Page, name: string) =>
+  page.getByRole("tab", {
+    name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(, preview)?$`),
+  });
+
+/** What closes a tab with a mouse. */
+export const closer = (page: Page, name: string) =>
+  page.locator(".tab", { has: tab(page, name) }).locator(".close");
+
+/** Opens notes from the file list, each in a tab of its own. */
+export async function openEach(page: Page, names: string[]) {
+  for (const name of names) {
+    await row(page, name).dblclick();
+    await expect(tab(page, name)).toHaveAttribute("aria-selected", "true");
+  }
+}
 
 /** Every open note's tab. */
 export const tabs = (page: Page) =>

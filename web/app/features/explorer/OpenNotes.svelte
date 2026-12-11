@@ -7,27 +7,46 @@
   /** The notes that are open, in any pane. */
   const { workspace }: { workspace: Workspace } = $props();
 
+  const OPEN_NOTES = "openNotes";
+  /** Remembered on this computer. The tabs list them already, so not at first. */
+  let shown = $state(localStorage.getItem(OPEN_NOTES) === "shown");
+  $effect(() => localStorage.setItem(OPEN_NOTES, shown ? "shown" : "hidden"));
+
+  /** As long as two clicks can be apart and be a double-click. */
+  const DOUBLE_CLICK = 500;
+  let listed = $state.raw<Workspace["tabs"]>([]);
+  const tabs = $derived(workspace.tabs.filter((tab) => listed.includes(tab)));
+  // Growing moves the files below, where the second click of two would then miss.
+  $effect(() => {
+    const now = [...workspace.tabs];
+    const timer = setTimeout(() => (listed = now), DOUBLE_CLICK);
+    return () => clearTimeout(timer);
+  });
+
   async function show(path: string) {
     await workspace.openNote(path);
     await workspace.focusEditor();
   }
 </script>
 
-{#if workspace.tabs.length}
-  <details open>
+{#if tabs.length}
+  <details bind:open={shown}>
     <summary><ChevronRight size={14} /> Open notes</summary>
     <ul>
-      {#each workspace.tabs as tab (tab.id)}
+      {#each tabs as tab (tab.id)}
+        {@const folder = workspace.folders.get(tab.path)}
         <li>
           <button
             class:current={tab.path === workspace.activePath}
-            title={tab.path}
+            aria-current={tab.path === workspace.activePath ? "true" : undefined}
+            aria-label={[title(tab.path), folder, tab.unsaved && "not saved"].filter(Boolean).join(", ")}
+            title={tab.unsaved ? `${tab.path} (not saved)` : tab.path}
             onclick={() => show(tab.path)}
             onauxclick={(event) => {
-              if (event.button === 1) workspace.closeTab(tab.path);
+              if (event.button === 1) workspace.closeNote(tab);
             }}
           >
-            <FileText size={15} /><span>{title(tab.path)}</span>
+            <FileText size={15} /><span>{title(tab.path)}</span>{#if folder}<span class="folder">{folder}</span>{/if}{#if tab.unsaved}<i class="unsaved" aria-hidden="true"></i>{/if}
           </button>
         </li>
       {/each}
@@ -63,7 +82,7 @@
   ul {
     max-height: 150px;
     margin: 0;
-    padding: 0;
+    padding: 0 6px;
     overflow-y: auto;
     list-style: none;
   }
@@ -74,7 +93,8 @@
     gap: 7px;
     width: 100%;
     height: 30px;
-    padding: 0 15px 0 31px;
+    padding: 0 9px 0 25px;
+    border-radius: var(--radius);
     text-align: left;
   }
 
@@ -85,6 +105,29 @@
 
   button:hover {
     background: var(--hover);
+  }
+
+  .folder {
+    flex: 0 4 auto;
+    min-width: 20px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .unsaved {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-left: auto;
+    border-radius: 50%;
+    background: var(--danger);
+  }
+
+  @media (forced-colors: active) {
+    .unsaved {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
   }
 
   .current,

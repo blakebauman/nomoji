@@ -61,6 +61,12 @@ pub struct HistoryChanged {}
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct AgentsChanged {}
 
+/// The user chose something in the menu bar that the UI does, by the id of its command.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct MenuChosen {
+    pub id: String,
+}
+
 /// An agent has called a plugin's tool, and waits for `finish_plugin_call`.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct PluginCalled {
@@ -156,6 +162,7 @@ pub fn ipc<R: Runtime>() -> Builder<R> {
             IndexChanged,
             HistoryChanged,
             AgentsChanged,
+            MenuChosen,
             PluginCalled
         ])
 }

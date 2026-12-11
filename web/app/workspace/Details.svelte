@@ -58,8 +58,6 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    border-left: 1px solid var(--line);
-    background: var(--panel);
   }
 
   .panes {
@@ -69,12 +67,12 @@
     gap: 2px;
     height: 38px;
     padding: 0 6px;
-    border-bottom: 1px solid var(--line);
   }
 
   .panes button {
-    padding: 4px 8px;
-    border-radius: var(--radius);
+    padding: 4px 10px;
+    border-radius: var(--radius-control);
+    font-weight: 500;
     color: var(--muted);
   }
 

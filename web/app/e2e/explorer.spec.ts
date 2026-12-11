@@ -1,5 +1,5 @@
 import { readFile, rm, stat, writeFile } from "node:fs/promises";
-import { expect, open, panel, row, tab, tabs, test } from "./app";
+import { closer, expect, open, openEach, panel, row, tab, tabs, test } from "./app";
 
 test("creates, renames and trashes a note, recording each as a turn", async ({ page, vault }) => {
   await open(page, vault);
@@ -53,8 +53,9 @@ test("the tree works from the keyboard", async ({ page, vault }) => {
 
 test("moves with the keyboard, the menu and by dragging", async ({ page, vault }) => {
   await open(page, vault, { "Folder/x.md": "", "a.md": "a", "b.md": "b", "c.md": "c" });
-  await row(page, "a").click();
-  await expect(tab(page, "a")).toBeVisible();
+  await openEach(page, ["a"]);
+  // This moves the files down.
+  await expect(page.getByText("Open notes", { exact: true })).toBeVisible();
   await row(page, "a").focus();
   await page.keyboard.press("ControlOrMeta+x");
   await row(page, "Folder").focus();
@@ -109,7 +110,7 @@ test("a name that is taken is refused and the file is left alone", async ({ page
 
 test("tabs open, cycle and close", async ({ page, vault }) => {
   await open(page, vault, { "a.md": "a", "b.md": "b", "c.md": "c" });
-  for (const name of ["a", "b", "c", "b"]) await row(page, name).click();
+  await openEach(page, ["a", "b", "c", "b"]);
   await expect(tabs(page)).toHaveCount(3);
   await expect(tab(page, "b")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Control+Tab");
@@ -121,7 +122,7 @@ test("tabs open, cycle and close", async ({ page, vault }) => {
   await tab(page, "b").focus();
   await page.keyboard.press("Delete");
   await expect(panel(page)).toHaveText("c");
-  await page.getByRole("button", { name: "Close c" }).click();
+  await closer(page, "c").click();
   await expect(page.getByText("Open a note from the list")).toBeVisible();
 });
 
@@ -143,4 +144,31 @@ test("a file that is not text says so", async ({ page, vault }) => {
   await writeFile(vault.file("pic.png"), Buffer.from([0xff, 0xd8, 0x00]));
   await row(page, "pic.png").click();
   await expect(page.getByRole("alert")).toContainText("pic.png is not a text file");
+});
+
+test("the tab in use stays in sight, however many there are", async ({ page, vault }) => {
+  const names = Array.from({ length: 12 }, (_, at) => `Note number ${at + 1}`);
+  await open(page, vault, Object.fromEntries(names.map((name) => [`${name}.md`, name])));
+  await openEach(page, names);
+  await expect(tabs(page)).toHaveCount(12);
+  await expect(tab(page, "Note number 12")).toBeInViewport({ ratio: 1 });
+  await expect(tab(page, "Note number 1")).not.toBeInViewport();
+  await tab(page, "Note number 12").press("Home");
+  await expect(tab(page, "Note number 1")).toBeFocused();
+  await expect(tab(page, "Note number 1")).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("End");
+  await expect(tab(page, "Note number 12")).toBeInViewport({ ratio: 1 });
+  await tabs(page).last().hover();
+  await page.mouse.wheel(0, -5000);
+  await expect(tab(page, "Note number 1")).toBeInViewport({ ratio: 1 });
+});
+
+test("tabs of notes with the same name say which folder each is in", async ({ page, vault }) => {
+  await open(page, vault, { "Home/Plan.md": "one", "Work/Plan.md": "two" });
+  for (const folder of ["Home", "Work"]) {
+    await row(page, folder).click();
+    await row(page, "Plan").last().dblclick();
+  }
+  await expect(tab(page, "Plan, Home")).toBeVisible();
+  await expect(tab(page, "Plan, Work")).toHaveAttribute("aria-selected", "true");
 });

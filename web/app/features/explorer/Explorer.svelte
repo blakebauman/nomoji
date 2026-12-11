@@ -19,6 +19,7 @@
     title,
     within,
   } from "../../workspace/paths";
+  import Menu from "../../workspace/Menu.svelte";
   import type { Workspace } from "../../workspace/workspace.svelte";
   import { groupByFolder, type Row, typeAhead, visibleRows } from "./tree";
 
@@ -27,7 +28,7 @@
   const isMac = navigator.platform.startsWith("Mac");
   const expanded = new SvelteSet<string>();
   let tree = $state<HTMLElement>();
-  let menu = $state<HTMLElement>();
+  let menu: Menu;
   /** The last row the user was on, by path. */
   let current = $state<string | null>(null);
   let renaming = $state<string | null>(null);
@@ -37,7 +38,6 @@
   let dragging = $state<string | null>(null);
   /** The folder a drop would go into. `""` is the vault. */
   let dropFolder = $state<string | null>(null);
-  let menuRow = $state.raw<Row | null>(null);
 
   const children = $derived(groupByFolder(workspace.entries));
   const rows = $derived(visibleRows(children, (path) => expanded.has(path)));
@@ -47,7 +47,8 @@
   // Show the active note in the tree.
   $effect(() => {
     if (workspace.activePath === null) return;
-    current = workspace.activePath;
+    // While the keyboard is in the list, it says where it is.
+    if (!tree?.contains(document.activeElement)) current = workspace.activePath;
     expandAbove(workspace.activePath);
   });
 
@@ -81,6 +82,12 @@
 
   export function focusTree() {
     focus(tabStop);
+  }
+
+  export function reveal(path: string | null) {
+    if (path === null) return;
+    expandAbove(path);
+    return focus(path);
   }
 
   export function startRenaming(path: string | undefined) {
@@ -128,15 +135,18 @@
     if (await workspace.trash(path)) await focus(rows[Math.min(at, rows.length - 1)]?.path);
   }
 
-  async function openNote(path: string) {
-    await workspace.openNote(path);
+  /** With `stay`, the keyboard stays in the list. */
+  async function openNote(path: string, preview: boolean, stay = false) {
+    await workspace.openNote(path, preview);
+    if (stay) return;
     // The user may be writing somewhere else by now, such as a new name for the note.
     if (!(document.activeElement instanceof HTMLInputElement)) await workspace.focusEditor();
   }
 
-  function activate(row: Row) {
+  /** With `preview`, a note shows only until the next one does. */
+  function activate(row: Row, preview: boolean, stay = false) {
     current = row.path;
-    if (!row.folder) openNote(row.path);
+    if (!row.folder) openNote(row.path, preview, stay);
     else if (!expanded.delete(row.path)) expanded.add(row.path);
   }
 
@@ -162,7 +172,7 @@
     } else if (key === "ArrowLeft") {
       if (row.folder && expanded.has(row.path)) expanded.delete(row.path);
       else if (row.level > 1) focus(parent(row.path));
-    } else if (key === "Enter" || key === " ") activate(row);
+    } else if (key === "Enter" || key === " ") activate(row, key === " ", key === " ");
     else if (key === "F2") startRenaming(row.path);
     else if (key === "Escape") cut = null;
     else if (key === "ContextMenu" || (event.shiftKey && key === "F10")) {
@@ -173,49 +183,30 @@
     event.preventDefault();
   }
 
-  async function openMenu(row: Row, x: number, y: number) {
-    current = row.path;
-    menuRow = row;
-    await tick();
-    if (!menu) return;
-    menu.showPopover();
-    menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
-    menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
-    menu.querySelector("button")?.focus();
-  }
-
-  /** Puts the keyboard back on the row that the menu was for. */
-  function closeMenu() {
-    menu?.hidePopover();
-    const path = menuRow?.path;
-    if (path === undefined) return;
-    tree?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)?.focus();
-  }
-
-  function pressOutside(event: PointerEvent) {
-    if (event.target instanceof Node && menu?.contains(event.target)) return;
-    menu?.hidePopover();
-  }
-
-  function menuKey(event: KeyboardEvent) {
-    if (event.key === "Escape" || event.key === "Tab") {
-      event.preventDefault();
-      event.stopPropagation();
-      closeMenu();
-      return;
-    }
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (!step || !menu) return;
-    event.preventDefault();
-    const items = [...menu.querySelectorAll("button")];
-    const at = items.findIndex((item) => item === document.activeElement);
-    items[(at + step + items.length) % items.length]?.focus();
-  }
-
-  function choose(action: (path: string) => unknown) {
-    const path = menuRow?.path;
-    closeMenu();
-    if (path !== undefined) action(path);
+  function openMenu(row: Row, x: number, y: number) {
+    const { path } = row;
+    const moved = cut;
+    current = path;
+    const items = [
+      { name: "Rename", run: () => startRenaming(path) },
+      { name: "Cut", run: () => (cut = path) },
+      ...(moved === null
+        ? []
+        : [
+            {
+              name: `Move “${title(moved)}” here`,
+              run: () => {
+                moveInto(moved, targetFolder());
+                cut = null;
+              },
+            },
+          ]),
+      { name: "Move to trash", danger: true, run: () => trash(path) },
+    ];
+    // The keyboard goes back to the row.
+    menu.open(x, y, items, () =>
+      tree?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)?.focus(),
+    );
   }
 
   /** Shows where a drop would land, unless it would change nothing. */
@@ -239,15 +230,13 @@
   }
 </script>
 
-<svelte:window onpointerdown={pressOutside} onblur={() => menu?.hidePopover()} />
-
 <nav aria-label="Files">
   <header>
     <VaultMenu {workspace} />
     <button class="icon-button" title="New note" aria-label="New note" onclick={newNote}>
       <FilePlus size={16} />
     </button>
-    <button class="icon-button" title="New folder" aria-label="New folder" onclick={newFolder}>
+    <button class="icon-button quiet" title="New folder" aria-label="New folder" onclick={newFolder}>
       <FolderPlus size={16} />
     </button>
   </header>
@@ -276,7 +265,8 @@
         class:drop={dropFolder === row.path}
         style:--level={row.level}
         draggable={renaming !== row.path}
-        onclick={() => renaming !== row.path && activate(row)}
+        onclick={() => renaming !== row.path && activate(row, true)}
+        ondblclick={() => renaming !== row.path && !row.folder && openNote(row.path, false)}
         onkeydown={() => {}}
         onfocus={() => (current = row.path)}
         oncontextmenu={(event) => {
@@ -285,7 +275,8 @@
         }}
         ondragstart={(event) => {
           dragging = row.path;
-          event.dataTransfer?.setData("text/plain", row.path);
+          // Not as text, which could be dropped into a note.
+          event.dataTransfer?.setData("application/x-nomoji-file", "");
         }}
         ondragend={() => (dragging = dropFolder = null)}
         ondragover={(event) => dragOver(event, row.folder ? row.path : parent(row.path))}
@@ -322,23 +313,7 @@
   </ul>
 </nav>
 
-<!-- Where the menu opens as the button is pressed, WebKit takes its release for a click outside, and
-     would close a menu that closes by itself. -->
-<div class="menu" role="menu" tabindex="-1" popover="manual" bind:this={menu} onkeydown={menuKey}>
-  <button role="menuitem" onclick={() => choose(startRenaming)}>Rename</button>
-  <button role="menuitem" onclick={() => choose((path) => (cut = path))}>Cut</button>
-  {#if cut !== null}
-    <button
-      role="menuitem"
-      onclick={() =>
-        choose(() => {
-          if (cut !== null) moveInto(cut, targetFolder());
-          cut = null;
-        })}>Move “{title(cut)}” here</button
-    >
-  {/if}
-  <button role="menuitem" class="danger" onclick={() => choose(trash)}>Move to trash</button>
-</div>
+<Menu bind:this={menu} />
 
 <style>
   nav {
@@ -356,13 +331,18 @@
     gap: 2px;
     height: 38px;
     padding: 0 6px 0 7px;
-    border-bottom: 1px solid var(--line);
+  }
+
+  @media (hover: hover) {
+    nav:not(:hover, :focus-within) .quiet {
+      opacity: 0;
+    }
   }
 
   ul {
     flex: 1;
     margin: 0;
-    padding: 2px 0 24px;
+    padding: 2px 6px 24px;
     overflow-y: auto;
     list-style: none;
   }
@@ -372,8 +352,9 @@
     align-items: center;
     gap: 5px;
     height: 30px;
-    padding-right: 15px;
-    padding-left: calc(12px + (var(--level) - 1) * 14px);
+    padding-right: 9px;
+    padding-left: calc(6px + (var(--level) - 1) * 14px);
+    border-radius: var(--radius);
     cursor: default;
   }
 
@@ -442,45 +423,9 @@
     height: 22px;
     padding: 0 4px;
     border: 1px solid var(--accent);
-    border-radius: 3px;
+    border-radius: 6px;
     outline: none;
     background: var(--bg);
     user-select: text;
-  }
-
-  .menu {
-    position: fixed;
-    inset: auto;
-    z-index: var(--layer-menu);
-    min-width: 160px;
-    margin: 0;
-    padding: 4px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--popover);
-    color: var(--ink);
-    box-shadow: 0 6px 20px oklch(0 0 0 / 0.16);
-  }
-
-  .menu button {
-    display: block;
-    width: 100%;
-    max-width: 260px;
-    padding: 5px 10px;
-    overflow: hidden;
-    border-radius: 6px;
-    text-align: left;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .menu button:hover,
-  .menu button:focus-visible {
-    outline: none;
-    background: var(--hover);
-  }
-
-  .menu .danger {
-    color: var(--danger);
   }
 </style>

@@ -8,15 +8,19 @@
   --bg: light-dark(oklch(1 0 0), oklch(0.145 0 0));
   --popover: light-dark(oklch(1 0 0), oklch(0.205 0 0));
   --panel: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
-  --strip: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
-  --hover: light-dark(oklch(0.955 0 0), oklch(0.269 0 0));
+  --hover: light-dark(oklch(0.96 0 0), oklch(0.269 0 0));
   --line: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 10%));
   --ink: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
   --muted: light-dark(oklch(0.52 0 0), oklch(0.708 0 0));
   --accent: light-dark(oklch(0.541 0.247 293), oklch(0.709 0.159 293.5));
   --on-accent: light-dark(oklch(1 0 0), oklch(0.145 0 0));
-  --accent-hover: light-dark(oklch(0.491 0.241 292.6), oklch(0.811 0.101 293.6));
-  --selected: light-dark(oklch(0.943 0.028 294.6), oklch(0.29 0.07 292));
+  --selected: light-dark(oklch(0.94 0 0), oklch(0.31 0 0));
+  /* The main button and what is checked. The other themes' follow from their own ink and page. */
+  --primary: color-mix(in oklab, var(--ink) 93%, var(--bg));
+  --on-primary: var(--bg);
+  --primary-hover: color-mix(in oklab, var(--ink) 78%, var(--bg));
+  --match: color-mix(in oklab, var(--accent) 20%, transparent);
+  --field: color-mix(in oklab, var(--ink) 4%, var(--bg));
   --danger: light-dark(oklch(0.54 0.22 27.3), oklch(0.704 0.191 22.2));
   --added: light-dark(oklch(0.95 0.05 150), oklch(0.28 0.05 150));
   --removed: light-dark(oklch(0.95 0.035 20), oklch(0.28 0.055 20));
@@ -27,9 +31,19 @@
   --code-number: light-dark(oklch(0.48 0.13 50), oklch(0.8 0.1 70));
   --code-name: light-dark(oklch(0.45 0.13 250), oklch(0.78 0.1 250));
   --edge: light-dark(oklch(0.62 0 0), oklch(0.556 0 0));
-  --sans: "Open Sans Variable", system-ui, sans-serif;
+  --sans: "Inter Variable", system-ui, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Menlo, monospace;
-  --radius: 8px;
+  --radius: 10px;
+  --radius-control: 999px;
+  --radius-box: 14px;
+  --radius-popup: 16px;
+  --radius-dialog: 22px;
+  --shadow-menu:
+    0 0 0 1px color-mix(in oklab, var(--ink) 5%, transparent), 0 10px 15px -3px oklch(0 0 0 / 0.1),
+    0 4px 6px -4px oklch(0 0 0 / 0.1);
+  --shadow-dialog:
+    0 0 0 1px color-mix(in oklab, var(--ink) 5%, transparent), 0 20px 25px -5px oklch(0 0 0 / 0.1),
+    0 8px 10px -6px oklch(0 0 0 / 0.1);
   --layer-menu: 10;
   --layer-notice: 20;
   font: 13px / 1.4 var(--sans);
@@ -91,10 +105,12 @@ button {
 }
 
 .button {
-  padding: 4px 11px;
-  border: 1px solid var(--edge);
-  border-radius: var(--radius);
+  padding: 5px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
   background: var(--bg);
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .button:focus-visible {
@@ -105,29 +121,171 @@ button {
   opacity: 0.5;
 }
 
+.button:active:not(:disabled) {
+  translate: 0 1px;
+}
+
 .button:hover:not(:disabled) {
   background: var(--hover);
 }
 
 .button.main {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
 .button.main:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--primary-hover);
 }
 
 textarea {
   width: 100%;
-  padding: 6px 8px;
+  padding: 8px 12px;
   border: 1px solid var(--edge);
-  border-radius: var(--radius);
-  background: var(--bg);
+  border-radius: var(--radius-box);
+  background: var(--field);
   resize: vertical;
+}
+
+select {
+  appearance: none;
+  /* In a gray that shows in every theme: an image can't use the theme's colors. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808080' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 10px center;
+  background-repeat: no-repeat;
+  background-size: 14px;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  display: inline-grid;
+  flex: none;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--field);
+  appearance: none;
+}
+
+input[type="radio"] {
+  border-radius: 50%;
+}
+
+input:is([type="checkbox"], [type="radio"]):checked {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+input[type="checkbox"]:checked::before {
+  width: 5px;
+  height: 9px;
+  border: solid var(--on-primary);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+  translate: 0 -1px;
+  content: "";
+}
+
+input[type="radio"]:checked::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--on-primary);
+  content: "";
+}
+
+input:is([type="checkbox"], [type="radio"]):focus-visible {
+  outline-offset: 2px;
+}
+
+input:is([type="checkbox"], [type="radio"]):disabled {
+  opacity: 0.5;
+}
+
+/* A checkbox that takes effect at once. */
+input[type="checkbox"].switch {
+  justify-content: start;
+  width: 32px;
+  height: 18px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--edge);
+}
+
+input[type="checkbox"].switch::before {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bg);
+  rotate: none;
+  translate: none;
+  content: "";
+}
+
+input[type="checkbox"].switch:checked {
+  justify-content: end;
+  background: var(--primary);
+}
+
+/* The system's own colors take over there, and would hide the ticks. */
+@media (forced-colors: active) {
+  select,
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="checkbox"].switch {
+    appearance: auto;
+  }
+
+  input:is([type="checkbox"], [type="radio"])::before {
+    display: none;
+  }
+}
+
+.badge {
+  flex: none;
+  padding: 0 7px;
+  border-radius: var(--radius-control);
+  /* Shows on a chosen row too. */
+  background: color-mix(in oklab, var(--ink) 10%, transparent);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .button,
+  .icon-button {
+    transition:
+      background-color 120ms,
+      color 120ms;
+  }
+
+  dialog[open] {
+    transition:
+      opacity 120ms ease-out,
+      scale 120ms ease-out;
+  }
+
+  @starting-style {
+    dialog[open] {
+      opacity: 0;
+      scale: 0.97;
+    }
+  }
 }
 
 ::selection {
   background: color-mix(in oklab, var(--accent) 32%, transparent);
+}
+
+/* It has the keyboard only so that its keys work. */
+.view:focus {
+  outline: none;
 }

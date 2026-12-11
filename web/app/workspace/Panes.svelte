@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { arrange, type Divider, type Rect, resize } from "./layout";
+  import { arrange, type Divider, leastRoom, type Rect, resize } from "./layout";
   import PaneView from "./PaneView.svelte";
   import type { Pane, Workspace } from "./workspace.svelte";
 
   const { workspace }: { workspace: Workspace } = $props();
   const arranged = $derived(arrange(workspace.layout));
+  const least = $derived(leastRoom(workspace.layout));
   let area: HTMLElement;
 
   /** How far an arrow key moves a divider. */
@@ -45,7 +46,8 @@
   }
 </script>
 
-<main bind:this={area}>
+<main>
+  <div class="area" style="min-width:{least.width}px;min-height:{least.height}px" bind:this={area}>
   {#each arranged.panes as { pane, rect } (pane.id)}
     <div
       class="place"
@@ -75,6 +77,7 @@
       onpointermove={(event) => drag(event, at)}
     ></div>
   {/each}
+  </div>
 </main>
 
 <style>
@@ -82,6 +85,18 @@
     position: relative;
     min-width: 0;
     min-height: 0;
+    margin: 0 6px 6px 0;
+    /* For a window that became too small for them all. */
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-box);
+    background: var(--bg);
+  }
+
+  .area {
+    position: relative;
+    width: 100%;
+    height: 100%;
     overflow: hidden;
   }
 

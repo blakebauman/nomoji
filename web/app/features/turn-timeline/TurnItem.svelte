@@ -28,7 +28,7 @@
   <span class="what">{turn.intent ?? describeTurn(turn)}</span>
   <span class="who">
     <span>{actorName(turn.actor)} · {formatTime(turn.completed ?? turn.started)}</span>
-    {#if status}<span class="status">{status}</span>{/if}
+    {#if status}<span class="badge">{status}</span>{/if}
   </span>
 </button>
 
@@ -67,12 +67,10 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
-    gap: 0 8px;
+    align-items: center;
+    gap: 2px 8px;
+    margin-top: 2px;
     color: var(--muted);
     font-size: 12px;
-  }
-
-  .status {
-    color: var(--ink);
   }
 </style>

@@ -92,7 +92,7 @@ test("the user settles a conflict", async ({ page, vault }) => {
     await page.keyboard.insertText(`top\n${text}\nend\n`);
     await expect.poll(() => read(vault.file("a.md"))).toContain(text);
     if (index === 0) {
-      await page.getByRole("button", { name: "Close a" }).click();
+      await page.keyboard.press("ControlOrMeta+w");
       await row(page, "a").click();
       await editor(page).click();
     }

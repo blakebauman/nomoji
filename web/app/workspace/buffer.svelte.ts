@@ -27,8 +27,13 @@ export class Buffer {
   /** Why the last save failed. */
   error = $state<string | null>(null);
   text = $state.raw("");
-  /** Called when another program deletes the note and nothing here would be lost. */
-  onGone: () => void = () => {};
+  /** Goes up each time the note could not close, since it is not saved. */
+  refused = $state(0);
+  /**
+   * Called when another program deletes the note and nothing here would be lost. `chosen` is whether
+   * the user said to let it go.
+   */
+  onGone: (chosen: boolean) => void = () => {};
 
   #disk: Disk;
   #editors = new Set<(text: string) => void>();
@@ -67,6 +72,17 @@ export class Buffer {
 
   get dirty() {
     return this.text !== this.#saved;
+  }
+
+  /** Whether the user has to do something for it to be saved. */
+  get unsaved() {
+    return this.conflict !== null || this.error !== null;
+  }
+
+  /** Whether this is what was on disk when last looked at, going by what is there now. */
+  isBasedOn(note: NoteContent) {
+    const seen = this.conflict !== null && this.conflict !== "deleted" ? this.conflict.hash : null;
+    return note.hash === this.#hash || note.hash === seen;
   }
 
   /** Calls `editor` when the text changes other than by its own edits. Returns a way to stop. */
@@ -147,7 +163,7 @@ export class Buffer {
       if (theirs === "deleted") {
         this.text = this.#saved;
         this.conflict = null;
-        this.onGone();
+        this.onGone(true);
         return;
       }
       const mine = this.text;
@@ -202,7 +218,7 @@ export class Buffer {
     if (note === undefined) return;
     if (note === null) {
       if (this.dirty) this.conflict = "deleted";
-      else this.onGone();
+      else this.onGone(false);
     } else if (note.hash === this.#hash) {
       this.conflict = null;
     } else if (!this.dirty || note.content === this.text) {
@@ -215,6 +231,7 @@ export class Buffer {
   /** Keeps a draft of text that cannot be saved, until it can. */
   async #updateDraft() {
     if (this.conflict === null) this.restored = false;
+    if (!this.unsaved) this.refused = 0;
     const { text } = this;
     if (this.dirty) {
       const stuck = this.conflict !== null || this.error !== null;

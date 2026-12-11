@@ -77,6 +77,10 @@ test("a connected agent takes a turn, which the user allows, reviews and reverts
   await page.keyboard.press("ControlOrMeta+n");
   await expect(editor(page)).toBeVisible();
   expect(await read(vault.file("Plan.md"))).toBe(before);
+  // Even with only the note showing, something says that an agent waits.
+  await page.keyboard.press("ControlOrMeta+.");
+  await expect(page.getByRole("tree")).toBeHidden();
+  await expect(pane(page, "Agents, 1 waiting")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+Shift+A");
   await approval.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(approval).toBeHidden();

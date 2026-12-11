@@ -94,7 +94,9 @@ test.describe("when another program changes a note with unsaved edits", () => {
 
   test("the tab stays open until it is settled", async ({ page }) => {
     await page.keyboard.press("ControlOrMeta+w");
-    await expect(tab(page, "a")).toBeVisible();
+    await expect(tab(page, "a, not saved")).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText("Choose a version before closing it.");
+    await expect(page.getByRole("button", { name: "Keep my version" })).toBeFocused();
   });
 
   test("closing the app keeps mine and asks again next time", async ({ page, vault }) => {
@@ -131,7 +133,7 @@ test("a note deleted elsewhere while being edited can be kept", async ({ page, v
   await editor(page).press("ControlOrMeta+End");
   await page.keyboard.type(" mine");
   await rm(vault.file("a.md"));
-  await expect(page.getByRole("alert")).toContainText("deleted this note");
+  await expect(page.getByRole("alert")).toContainText("moved or deleted this note");
   await page.getByRole("button", { name: "Keep my version" }).click();
   await expect(page.getByRole("alert")).toBeHidden();
   await expect.poll(() => readFile(vault.file("a.md"), "utf8")).toBe("base mine");

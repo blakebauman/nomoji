@@ -95,8 +95,8 @@
   }
 
   mark {
-    border-radius: 2px;
-    background: var(--selected);
+    border-radius: 4px;
+    background: var(--match);
     color: var(--ink);
   }
 </style>

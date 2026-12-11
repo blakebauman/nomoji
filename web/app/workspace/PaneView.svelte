@@ -1,7 +1,7 @@
 <script lang="ts">
-  import X from "@lucide/svelte/icons/x";
   import Columns2 from "@lucide/svelte/icons/columns-2";
   import PanelRight from "@lucide/svelte/icons/panel-right";
+  import SquareX from "@lucide/svelte/icons/square-x";
   import AgentView from "../features/agents/AgentView.svelte";
   import GraphView from "../features/graph/GraphView.svelte";
   import SettingsView from "../features/settings/SettingsView.svelte";
@@ -23,11 +23,30 @@
 
   const droppable = $derived(workspace.dragged !== null && workspace.dragged.pane !== pane);
 
+  /** A tab goes among the others, or to the pane. It is not for what is in the pane. */
+  function ours(event: DragEvent): boolean {
+    if (!workspace.dragged) return false;
+    const { target } = event;
+    if (target instanceof Element && target.closest('[role="tablist"]')) {
+      over = false;
+      return false;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
+
+  function dragOver(event: DragEvent) {
+    if (!ours(event)) return;
+    over = droppable;
+    if (event.dataTransfer) event.dataTransfer.dropEffect = droppable ? "move" : "none";
+  }
+
   function drop(event: DragEvent) {
+    if (!ours(event)) return;
     const { dragged } = workspace;
     over = false;
     if (!dragged || !droppable) return;
-    event.preventDefault();
     workspace.dragged = null;
     workspace.moveTab(dragged.buffer, dragged.pane, pane);
   }
@@ -40,19 +59,21 @@
   class:over={over && droppable}
   onpointerdown={() => (workspace.pane = pane)}
   onfocusin={() => (workspace.pane = pane)}
-  ondragover={(event) => {
-    if (!droppable) return;
-    event.preventDefault();
-    over = true;
-  }}
+  bind:clientWidth={pane.width}
+  bind:clientHeight={pane.height}
+  ondragovercapture={dragOver}
   ondragleave={() => (over = false)}
-  ondrop={drop}
+  ondropcapture={drop}
 >
-  <header>
+  <!-- Those that show for a moment stay while the pointer is on them. -->
+  <header
+    onpointerenter={() => workspace.peeking && workspace.peek(true)}
+    onpointerleave={() => workspace.peeking && workspace.peek()}
+  >
     <Tabs {workspace} {pane} />
     <span class="space"></span>
     <button
-      class="icon-button"
+      class="icon-button quiet split"
       aria-label="Split right"
       title="Split right ({describe("Mod+\\")})"
       onclick={() => {
@@ -63,8 +84,13 @@
       <Columns2 size={16} />
     </button>
     {#if several}
-      <button class="icon-button" aria-label="Close pane" title="Close pane" onclick={() => workspace.closePane(pane)}>
-        <X size={14} />
+      <button
+        class="icon-button quiet"
+        aria-label="Close pane"
+        title="Close pane, and keep its tabs"
+        onclick={() => workspace.closePane(pane)}
+      >
+        <SquareX size={16} />
       </button>
     {/if}
     {#if corner}
@@ -79,7 +105,8 @@
       </button>
     {/if}
   </header>
-  {#each pane.tabs as buffer (buffer)}
+  <!-- In an order that stays, as moving an editor would scroll it. -->
+  {#each pane.tabs.toSorted((a, b) => a.id - b.id) as buffer (buffer)}
     <Editor {workspace} {pane} {buffer} />
   {/each}
   {#if pane.view}
@@ -95,14 +122,16 @@
       {/if}
     {/key}
   {:else if !pane.tabs.length}
-    <p class="empty">
+    <p class="empty" tabindex="-1">
       Open a note from the list, or press {describe("Mod+P")} to find one or {describe("Mod+N")} to create one.
+      {#if workspace.closed.length}{describe("Mod+Shift+T")} opens the last one again.{/if}
     </p>
   {/if}
 </div>
 
 <style>
   .pane {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -117,20 +146,43 @@
     gap: 2px;
     height: 38px;
     padding-right: 6px;
-    border-bottom: 1px solid var(--line);
-    background: var(--panel);
+    container: pane-bar / inline-size;
+  }
+
+  /* Its command and its shortcut still work. */
+  @container pane-bar (max-width: 300px) {
+    .split {
+      display: none;
+    }
   }
 
   .in-use header {
     box-shadow: inset 0 -1px 0 var(--accent);
   }
 
-  .over {
-    box-shadow: inset 0 0 0 2px var(--accent);
+  @media (forced-colors: active) {
+    .in-use header {
+      border-bottom: 2px solid Highlight;
+    }
+  }
+
+  .over::after {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    border: 2px solid var(--accent);
+    content: "";
+    pointer-events: none;
   }
 
   header .icon-button {
     flex: none;
+  }
+
+  @media (hover: hover) {
+    header:not(:hover, :focus-within) .quiet {
+      opacity: 0;
+    }
   }
 
   .space {
@@ -141,6 +193,10 @@
   [aria-pressed="true"] {
     background: var(--selected);
     color: var(--ink);
+  }
+
+  .empty:focus {
+    outline: none;
   }
 
   .empty {

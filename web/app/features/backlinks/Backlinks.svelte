@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { type Backlinks, commands } from "@nomoji/ipc";
   import type { Workspace } from "../../workspace/workspace.svelte";
   import Mentions from "../mentions/Mentions.svelte";
@@ -32,7 +33,7 @@
 {:else if backlinks}
   {@const { linked, linkedNotes, unlinked } = backlinks}
   <details open>
-    <summary>Linked mentions <span>{linkedNotes}</span></summary>
+    <summary><ChevronRight size={14} />Linked mentions <span class="badge">{linkedNotes}</span></summary>
     {#if linkedNotes > linked.length}
       <p>Showing the first {linked.length}.</p>
     {/if}
@@ -43,7 +44,7 @@
     {/if}
   </details>
   <details open>
-    <summary>Unlinked mentions <span>{unlinked.length}</span></summary>
+    <summary><ChevronRight size={14} />Unlinked mentions <span class="badge">{unlinked.length}</span></summary>
     {#if unlinked.length}
       <Mentions {workspace} notes={unlinked} />
     {:else}
@@ -57,8 +58,26 @@
     padding: 6px 8px;
     border-radius: var(--radius);
     color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 500;
     cursor: default;
+    list-style: none;
     user-select: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary > :global(svg) {
+    flex: none;
+    color: var(--muted);
+  }
+
+  details[open] > summary > :global(svg) {
+    rotate: 90deg;
   }
 
   summary:hover {
@@ -69,7 +88,6 @@
     margin-top: 8px;
   }
 
-  summary span,
   p {
     color: var(--muted);
   }

@@ -127,21 +127,21 @@
     align-items: center;
     gap: 6px 16px;
     padding: 8px 24px 12px;
-    border-bottom: 1px solid var(--line);
   }
 
   .filters label {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
   }
 
   input[type="search"],
   select {
-    padding: 4px 8px;
+    padding: 5px 12px;
     border: 1px solid var(--edge);
-    border-radius: var(--radius);
-    background: var(--bg);
+    border-radius: var(--radius-control);
+    background-color: var(--field);
     color: var(--ink);
     font: inherit;
   }
@@ -155,13 +155,9 @@
     color: var(--muted);
   }
 
-  input[type="checkbox"] {
-    margin: 0;
-    accent-color: var(--accent);
-  }
-
   /* As the graph draws them. */
   .mark {
+    flex: none;
     width: 13px;
     height: 13px;
     border: 1.5px solid var(--agent-mark);
@@ -177,5 +173,9 @@
     margin: 0;
     padding: 24px;
     color: var(--muted);
+  }
+
+  select {
+    padding-right: 30px;
   }
 </style>

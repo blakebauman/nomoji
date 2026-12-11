@@ -29,7 +29,7 @@ Run these from `web/`:
 | `pnpm gen:ipc`            | Regenerate `web/ipc` after changing a command or an IPC type                                 |
 | `pnpm check:ipc`          | Fail if `web/ipc` is out of date                                                             |
 | `pnpm check:architecture` | Fail on a forbidden dependency                                                               |
-| `pnpm check:app`          | Start the real app, and fail if plugins or the graph don't work in it                        |
+| `pnpm check:app`          | Start the real app, and fail if plugins, diagrams or the graph don't work in it              |
 
 Rust is in `crates/` (the core) and `apps/desktop/` (the Tauri shell). TypeScript and its tooling are in `web/`.
 

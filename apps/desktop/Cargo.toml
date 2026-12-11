@@ -5,10 +5,15 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
-default-run = "nomoji-desktop"
+default-run = "NOMOJI"
 
 [lib]
 name = "nomoji_desktop"
+
+# While developing, macOS shows this as the app's name.
+[[bin]]
+name = "NOMOJI"
+path = "src/main.rs"
 
 [dependencies]
 base64 = "0.22"

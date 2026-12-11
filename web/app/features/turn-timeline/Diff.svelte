@@ -57,9 +57,9 @@
   }
 
   .lines {
-    padding: 6px 0;
+    padding: 10px 0;
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: var(--radius-box);
     font: 12.5px / 1.55 var(--mono);
   }
 

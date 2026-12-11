@@ -34,7 +34,7 @@ Accountable agent work. Everything an agent changes is part of a turn, with a me
 
 What exists:
 
-- Editor with live preview, including tables, math, embeds, callouts and code.
+- Editor with live preview, including tables, math, diagrams, embeds, callouts and code.
 - Explorer, tabs, split panes, quick switcher and command palette.
 - Links, backlinks, unlinked mentions, tags and search.
 - Graph of the vault and of the notes around the current one, showing what agents changed.

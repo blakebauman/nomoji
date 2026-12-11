@@ -26,8 +26,6 @@
     gap: 0 4px;
     min-width: 0;
     padding: 2px 8px;
-    border-top: 1px solid var(--line);
-    background: var(--panel);
     color: var(--muted);
     font-size: 12px;
   }

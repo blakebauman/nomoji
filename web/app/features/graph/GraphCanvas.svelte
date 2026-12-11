@@ -4,7 +4,8 @@
   import { actorName } from "../turn-timeline/turn";
   import type { FromLayout, ToLayout } from "./messages";
   import { type GraphNode, nextNode, type Shown } from "./model";
-  import { type Camera, type Color, readColor, Renderer, RING } from "./renderer";
+  import { type Color, readColor } from "../../workspace/colors";
+  import { type Camera, Renderer, RING } from "./renderer";
 
   const {
     shown,

@@ -41,3 +41,14 @@ test("commands come and go, and only those that apply are offered", () => {
   stop();
   expect(commands.available).toEqual([]);
 });
+
+test("a command can have other shortcuts, be run by id, or stay out of the palette", () => {
+  const commands = new Commands();
+  const run = vi.fn();
+  commands.register([{ id: "a", name: "A", run, also: ["F4"], hidden: true }]);
+  expect(commands.available).toEqual([]);
+  expect(commands.press(key("F4"))).toBe(true);
+  commands.run("a");
+  commands.run("none");
+  expect(run).toHaveBeenCalledTimes(2);
+});

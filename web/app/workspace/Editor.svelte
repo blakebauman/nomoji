@@ -12,6 +12,7 @@
   const active = $derived(pane.active === buffer && pane.view === null);
   let highlighted = false;
   let parent: HTMLElement;
+  let banner = $state<HTMLElement>();
   let view = $state.raw<ReturnType<typeof createEditor>>();
 
   // Shows what agents wrote until it has been reviewed.
@@ -47,9 +48,13 @@
         doc: buffer.text,
         label: "Note",
         spellCheck: () => workspace.settings.values.spellCheck,
-        onChange: (text) => buffer.edit(text, replace),
+        onChange: (text) => {
+          workspace.keep(buffer);
+          buffer.edit(text, replace);
+        },
         host: createHost(workspace, () => buffer.path),
         suggest: (query) => workspace.suggestLinks(query),
+        place: workspace.placeFor(pane, buffer),
       }),
     );
     view = editor;
@@ -62,8 +67,12 @@
     const stopFormat = workspace.onFormat((format) => {
       if (active && workspace.pane === pane) editor.format(format);
     });
+    const stopPlace = workspace.onPlace((of, note) =>
+      of === pane && note === buffer ? editor.place() : undefined,
+    );
     return () => {
       stop();
+      stopPlace();
       stopFormat();
       unsubscribe();
       editor.destroy();
@@ -77,6 +86,15 @@
     void workspace.entries;
     void workspace.plugins.drawers.all;
     view?.refresh();
+  });
+
+  // It could not close. These are the ways out.
+  let refused = untrack(() => buffer.refused);
+  $effect(() => {
+    const now = buffer.refused;
+    if (now === refused) return;
+    refused = now;
+    if (active && workspace.pane === pane) banner?.querySelector("button")?.focus();
   });
 
   $effect(() => {
@@ -103,17 +121,20 @@
   hidden={!active}
 >
   {#if buffer.conflict !== null}
-    <div class="banner" role="alert">
+    <div class="banner" role="alert" bind:this={banner}>
       {#if buffer.conflict === "deleted"}
         <p>
           {#if buffer.restored}
             NOMOJI closed with unsaved changes to this note, which is no longer on disk.
           {:else}
-            Another program deleted this note while you were editing it.
+            Another program moved or deleted this note while you were editing it.
           {/if}
+          {#if buffer.refused}Choose a version before closing it.{/if}
         </p>
-        <button onclick={() => buffer.keepMine()}>Keep my version</button>
-        <button onclick={() => buffer.useDisk()}>Discard my version</button>
+        <div class="choices">
+          <button class="button" onclick={() => buffer.keepMine()}>Keep my version</button>
+          <button class="button" onclick={() => buffer.useDisk()}>Discard my version</button>
+        </div>
       {:else}
         <p>
           {#if buffer.restored}
@@ -121,15 +142,18 @@
           {:else}
             Another program changed this note while you were editing it.
           {/if}
+          {#if buffer.refused}Choose a version before closing it.{/if}
         </p>
-        <button onclick={() => buffer.keepMine()}>Keep my version</button>
-        <button onclick={() => buffer.useDisk()}>Use the version on disk</button>
+        <div class="choices">
+          <button class="button" onclick={() => buffer.keepMine()}>Keep my version</button>
+          <button class="button" onclick={() => buffer.useDisk()}>Use the version on disk</button>
+        </div>
       {/if}
     </div>
   {:else if buffer.error !== null}
-    <div class="banner" role="alert">
-      <p>Couldn't save this note: {buffer.error}</p>
-      <button onclick={() => buffer.flush()}>Try again</button>
+    <div class="banner" role="alert" bind:this={banner}>
+      <p>Couldn't save this note: {buffer.error}{buffer.refused ? " It stays open until it is saved." : ""}</p>
+      <button class="button" onclick={() => buffer.flush()}>Try again</button>
     </div>
   {/if}
   <div class="editor" bind:this={parent}></div>
@@ -163,23 +187,15 @@
     background: var(--selected);
   }
 
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   p {
-    flex: 1 1 220px;
+    flex: 1 1 280px;
     margin: 0;
-  }
-
-  button {
-    padding: 4px 10px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--bg);
-  }
-
-  button:hover {
-    background: var(--hover);
-  }
-
-  button:focus-visible {
-    outline-offset: 1px;
+    text-wrap: pretty;
   }
 </style>

@@ -16,26 +16,27 @@
     Moving “{title(prompt.from)}” breaks {links} in {notes}. Update {prompt.links === 1 ? "it" : "them"}?
   </p>
   <div>
-    <button onclick={() => prompt.answer(null)}>Cancel</button>
-    <button onclick={() => prompt.answer(false)}>Don't update</button>
+    <button class="button" onclick={() => prompt.answer(null)}>Cancel</button>
+    <button class="button" onclick={() => prompt.answer(false)}>Don't update</button>
     <!-- svelte-ignore a11y_autofocus -->
-    <button class="main" autofocus onclick={() => prompt.answer(true)}>Update links</button>
+    <button class="button main" autofocus onclick={() => prompt.answer(true)}>Update {prompt.links === 1 ? "link" : "links"}</button>
   </div>
 </dialog>
 
 <style>
   dialog {
     width: min(400px, calc(100vw - 32px));
-    padding: 18px;
+    padding: 22px;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: var(--radius-dialog);
     background: var(--popover);
     color: var(--ink);
-    box-shadow: 0 8px 30px oklch(0 0 0 / 0.18);
+    box-shadow: var(--shadow-dialog);
   }
 
   dialog::backdrop {
-    background: oklch(0 0 0 / 0.15);
+    background: oklch(0 0 0 / 0.3);
+    backdrop-filter: blur(4px);
   }
 
   p {
@@ -49,29 +50,5 @@
     flex-wrap: wrap;
     justify-content: end;
     gap: 8px;
-  }
-
-  button {
-    padding: 5px 12px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-  }
-
-  button:hover {
-    background: var(--hover);
-  }
-
-  button:focus-visible {
-    outline-offset: 1px;
-  }
-
-  .main {
-    border-color: var(--accent);
-    background: var(--accent);
-    color: var(--on-accent);
-  }
-
-  .main:hover {
-    background: var(--accent-hover);
   }
 </style>

@@ -1,5 +1,6 @@
 import type { Embed, Host } from "@nomoji/editor";
 import { commands } from "@nomoji/ipc";
+import { drawDiagram } from "../features/diagrams/diagram";
 import { title } from "./paths";
 import type { Workspace } from "./workspace.svelte";
 
@@ -24,7 +25,8 @@ export function createHost(workspace: Workspace, path: () => string): Host {
         text: embed.text,
       };
     },
-    codeBlock: (language) => workspace.plugins.drawCode(language),
+    codeBlock: (language) =>
+      workspace.plugins.drawCode(language) ?? (language === "mermaid" ? drawDiagram : null),
     drawn: (element, kind, from) => workspace.plugins.process(element, kind, from),
     math,
   };

@@ -54,6 +54,19 @@ async function tryGraph() {
   return { arranged: arranged === true, drawn: drawn === "true", selected: [...selected], text };
 }
 
+/** Opens the note with a diagram, and finds whether it is drawn. */
+async function tryDiagram() {
+  const notes = () => [...document.querySelectorAll('[role="treeitem"]')];
+  const note = await find(() => notes().find((item) => item.textContent.trim() === "diagram"));
+  note?.click();
+  const picture = await find(() => {
+    const drawn = document.querySelector(".cm-diagram")?.shadowRoot?.querySelector("svg");
+    return drawn?.textContent.includes("Second") && drawn.getBoundingClientRect().height > 20;
+  });
+  const problem = document.querySelector(".cm-diagram-problem")?.textContent;
+  return { diagram: picture === true, diagramProblem: problem ?? null };
+}
+
 export default {
   async start(api) {
     const blocked = [];
@@ -70,9 +83,10 @@ export default {
     const fetchBlocked = blocked.some((what) => what.startsWith("connect-src"));
     const result = { imported, fetchBlocked, popupBlocked, stayed: true, at, blocked };
     // Starting must not wait for the app, which may be waiting for this.
-    tryGraph().then((graph) =>
+    const tryAll = async () => ({ ...(await tryDiagram()), ...(await tryGraph()) });
+    tryAll().then((found) =>
       api.notes.change({ scope: ["Result.md"], intent: "Check the app" }, (turn) =>
-        turn.create("Result.md", JSON.stringify({ ...result, ...graph })),
+        turn.create("Result.md", JSON.stringify({ ...result, ...found })),
       ),
     );
   },

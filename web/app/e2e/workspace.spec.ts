@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { editor, expect, open, row, tab, tabs, test } from "./app";
+import { editor, expect, open, openEach, row, tab, tabs, test } from "./app";
 
 /** Nothing, if there is no such file. */
 const read = (path: string) => readFile(path, "utf8").catch(() => "");
@@ -96,9 +96,7 @@ test("the layout comes back, without what has gone", async ({ page, vault }) => 
 
 test("a tab can be dragged to another pane", async ({ page, vault }) => {
   await open(page, vault, { "A.md": "one", "B.md": "two" });
-  await row(page, "A").click();
-  await row(page, "B").click();
-  await expect(tab(page, "B")).toBeVisible();
+  await openEach(page, ["A", "B"]);
   await page.getByRole("button", { name: "Split right" }).click();
   await pane(page, 0).getByRole("tab", { name: "A" }).dragTo(pane(page, 1).getByRole("tablist"));
   await expect(pane(page, 1).getByRole("tab")).toHaveText(["B", "A"]);
@@ -200,7 +198,9 @@ test("a note that is slow to open doesn't replace what was asked for later", asy
   const settings = page.getByRole("heading", { name: /^Settings for/ });
   await expect(settings).toBeVisible();
   await release();
-  await expect(tab(page, "A")).toBeVisible();
+  await page.waitForTimeout(500);
+  // It was only to look at.
+  await expect(tab(page, "A")).toBeHidden();
   await expect(settings).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(editor(page)).toHaveText("two");
