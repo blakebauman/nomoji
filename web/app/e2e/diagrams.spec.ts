@@ -92,3 +92,30 @@ flowchart LR
   expect(page.url()).toBe(at);
   expect(await page.evaluate(() => Reflect.get(window, "__bad"))).toBeUndefined();
 });
+
+test("diagrams in lists and callouts are drawn", async ({ page, vault }) => {
+  const code = (before: string, label: string) =>
+    [`${FENCE}mermaid`, "flowchart LR", `  a[${label}] --> b`, FENCE]
+      .map((line) => before + line)
+      .join("\n");
+  const doc = `Top\n\n- one\n${code("  ", "Listed")}\n- two\n\n> [!tip] Title\n${code("> ", "Called")}\n> after\n`;
+  await open(page, vault, { "A.md": doc });
+  await row(page, "A").click();
+  const diagrams = editor(page).locator(".cm-diagram");
+  await expect(diagrams).toHaveCount(2);
+  await expect(diagrams.nth(0)).toContainText("Listed");
+  await expect(diagrams.nth(1)).toContainText("Called");
+  // It continues the callout, whose other lines look as they did.
+  const background = (element: Element) => getComputedStyle(element).backgroundColor;
+  const title = await editor(page).locator(".cm-callout-title").evaluate(background);
+  const block = editor(page).locator(".cm-block.cm-callout");
+  expect(await block.evaluate(background)).toBe(title);
+  await expect(editor(page).locator(".cm-line.cm-callout-end")).toHaveText("after");
+
+  await diagrams
+    .nth(1)
+    .locator("svg")
+    .click({ position: { x: 5, y: 5 } });
+  await expect(editor(page)).toContainText("a[Called]");
+  await expect(diagrams).toHaveCount(1);
+});
