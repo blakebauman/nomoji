@@ -14,11 +14,7 @@ concurrency:
 
 jobs:
   check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest
     timeout-minutes: 45
     env:
       # Enough for the lines in a panic. Everything would fill the disk.
@@ -28,9 +24,6 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v7
-      - name: Install Tauri's Linux dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
@@ -47,21 +40,21 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
-      - run: pnpm --filter @nomoji/ui exec playwright install --with-deps ${{ runner.os == 'macOS' && 'chromium webkit' || 'chromium' }}
+      - run: pnpm --filter @nomoji/ui exec playwright install --with-deps chromium webkit
       - run: pnpm test:e2e
       # The rest of the tests use a browser, and not the system's own web view.
       - name: Check the real app
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm check:app
+        run: pnpm check:app
       # Shows what the page did in each test that failed.
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: test-results-${{ matrix.os }}
+          name: test-results
           path: web/app/test-results
           if-no-files-found: ignore
 
   speed:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     timeout-minutes: 30
     permissions:
       actions: read

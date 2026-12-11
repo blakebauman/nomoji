@@ -10,21 +10,15 @@
    git push origin v0.1.0
    ```
 
-3. The Release workflow builds the installers and drafts a release on GitHub. Try the installers, edit the notes, and publish it.
+3. The Release workflow builds the installer and drafts a release on GitHub. Try the installer, edit the notes, and publish it.
 
-To build installers without a release, run the Release workflow by hand. They are kept with the run.
+To build the installer without a release, run the Release workflow by hand. It is kept with the run.
 
-| System  | Installers          | Runs on                                            |
-| ------- | ------------------- | -------------------------------------------------- |
-| macOS   | `.dmg`              | macOS 14 or later, Apple silicon and Intel         |
-| Windows | `.exe`              | Windows 10 or later, x64                           |
-| Linux   | `.deb`, `.AppImage` | x64, Ubuntu 22.04 or another system as recent      |
+The installer is a `.dmg` for macOS 14 or later, on Apple silicon and Intel.
 
-`SHA256SUMS` has the hash of each. The app doesn't update itself, since it connects to nothing but the models that the user sets up.
+`SHA256SUMS` has its hash. The app doesn't update itself, since it connects to nothing but the models that the user sets up.
 
 ## Signing
-
-### macOS
 
 Until these repository secrets are set, builds aren't signed by a known developer, and macOS refuses to open them until the user allows it in **System Settings > Privacy & Security**. They need a paid Apple Developer account.
 
@@ -37,7 +31,3 @@ Until these repository secrets are set, builds aren't signed by a known develope
 | `APPLE_API_KEY_FILE`         | The contents of its `.p8` file                                                  |
 
 Anyone who can push a workflow to this repository can use them.
-
-### Windows
-
-Installers aren't signed yet, so SmartScreen warns about them.
