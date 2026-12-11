@@ -139,6 +139,19 @@ export const theme = EditorView.theme({
   },
   ".cm-table th": { fontWeight: "650", backgroundColor: "var(--panel)" },
   ".cm-math": { overflowX: "auto", overflowY: "hidden", textAlign: "center" },
+  // Nothing in a diagram shows outside it.
+  ".cm-diagram": { contain: "paint", overflowX: "auto", overflowY: "hidden" },
+  ".cm-diagram-problem": {
+    margin: "0",
+    padding: "8px 12px",
+    borderRadius: "14px",
+    overflowX: "auto",
+    color: "var(--muted)",
+    backgroundColor: "var(--panel)",
+    fontFamily: mono,
+    fontSize: "0.9em",
+    whiteSpace: "pre",
+  },
   ".cm-embed img, .cm-embed-inline img": { maxWidth: "100%", verticalAlign: "bottom" },
   ".cm-embed:has(> .cm-embed-title)": {
     margin: "6px 0",

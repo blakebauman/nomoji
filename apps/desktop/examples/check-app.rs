@@ -67,8 +67,14 @@ fn prepare(vault: &Path, config: &Path) -> Result<(), Box<dyn Error>> {
     let plugin = vault.join(".nomoji/plugins/check");
     fs::create_dir_all(&plugin)?;
     fs::create_dir_all(config)?;
-    for (name, links) in [("a.md", "[[b]] [[c]]"), ("b.md", "[[c]]"), ("c.md", "")] {
-        fs::write(vault.join(name), links)?;
+    let notes = [
+        ("a.md", "[[b]] [[c]]"),
+        ("b.md", "[[c]]"),
+        ("c.md", ""),
+        ("diagram.md", "Top\n\n```mermaid\nflowchart LR\n  a[First] --> b[Second]\n```\n"),
+    ];
+    for (name, text) in notes {
+        fs::write(vault.join(name), text)?;
     }
     // As the app does it.
     let mut all = Vec::new();
@@ -104,6 +110,7 @@ fn problems(result: &Value) -> Vec<String> {
         ("fetchBlocked", "A plugin could reach the network."),
         ("popupBlocked", "A plugin could open a window."),
         ("stayed", "A plugin could leave the app."),
+        ("diagram", "A diagram isn't drawn."),
         ("drawn", "The graph isn't drawn."),
         ("arranged", "The graph isn't arranged."),
     ];

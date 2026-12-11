@@ -96,7 +96,13 @@ export class CodeWidget extends WidgetType {
     element.className = "cm-block cm-drawn-code";
     element.classList.toggle("cm-agent", this.marked);
     const end = this.draw(this.source, element, view.state.facet(context)?.from ?? null);
-    if (end) endings.set(element, end);
+    // It may be drawn only later, or drawn again.
+    const resized = new ResizeObserver(() => view.requestMeasure());
+    resized.observe(element);
+    endings.set(element, () => {
+      resized.disconnect();
+      end?.();
+    });
     drawn(element, "code", view);
     editOnClick(element, view);
     return element;

@@ -17,7 +17,8 @@
     "@nomoji/ipc": "workspace:*",
     "@nomoji/plugin-api": "workspace:*",
     "@tauri-apps/api": "catalog:",
-    "katex": "catalog:"
+    "katex": "catalog:",
+    "mermaid": "catalog:"
   },
   "devDependencies": {
     "@lucide/svelte": "catalog:",
