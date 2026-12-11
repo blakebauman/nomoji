@@ -17,10 +17,20 @@ Fenced code blocks in `mermaid` show as diagrams. As with tables and math, the s
 - **Safety.** Agents write notes too. Mermaid runs in its strict mode, links in diagrams do nothing, and each diagram is in a shadow root, so that its styles can't reach the rest of the app.
 - **Plugins.** One that draws `mermaid` blocks comes before this.
 
+## Lists, quotes and callouts
+
+Drawn code blocks also show in these, with the indent of the list or the look of the quote around them. This is so for languages that plugins draw too. Tables, math and embeds are still drawn only at the top level.
+
+## Zoom
+
+- A diagram starts with all of it showing, and can be up to 8 times as large. Its frame grows with it, up to 60% of the window's height.
+- Buttons show while the pointer or keyboard is on it. Pinching, or scrolling with Ctrl or Command held, zooms at the pointer. Scrolling alone scrolls the note.
+- Dragging one that is zoomed moves it, as do the arrow keys from its buttons. A click still shows the source.
+
 ## Not included
 
-- Pan and zoom, and editing a diagram by hand.
-- Diagrams in lists, quotes and callouts. NOMOJI draws only blocks at the top level.
+- Editing a diagram by hand.
+- A block on the same line as a list's mark, as in "- ```mermaid". A drawing takes whole lines, so it would hide the mark.
 - The ZenUML, tidy-tree and icon add-ons that VS Code includes.
 
 ## To check

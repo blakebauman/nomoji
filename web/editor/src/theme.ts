@@ -130,6 +130,10 @@ export const theme = EditorView.theme({
   ".cm-callout-end": { paddingBottom: "8px", borderRadius: "0 0 14px 14px" },
   ".cm-callout-title.cm-callout-end": { borderRadius: "14px" },
   ".cm-block": { padding: "6px 0" },
+  ".cm-block.cm-callout": { padding: "6px 14px" },
+  ".cm-block.cm-callout-end": { paddingBottom: "8px" },
+  ".cm-indented": { display: "flex", whiteSpace: "pre" },
+  ".cm-indented > div": { flex: "1", minWidth: "0" },
   ".cm-table": { overflowX: "auto" },
   ".cm-table table": { borderCollapse: "collapse" },
   ".cm-table th, .cm-table td": {
@@ -140,7 +144,7 @@ export const theme = EditorView.theme({
   ".cm-table th": { fontWeight: "650", backgroundColor: "var(--panel)" },
   ".cm-math": { overflowX: "auto", overflowY: "hidden", textAlign: "center" },
   // Nothing in a diagram shows outside it.
-  ".cm-diagram": { contain: "paint", overflowX: "auto", overflowY: "hidden" },
+  ".cm-diagram": { contain: "paint", overflow: "hidden" },
   ".cm-diagram-problem": {
     margin: "0",
     padding: "8px 12px",

@@ -9,6 +9,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { embedsVersion, embedWidget, shownBlocks } from "./blocks";
+import { calloutAt } from "./callouts";
 import { MathWidget } from "./widgets";
 
 const hidden = Decoration.replace({});
@@ -43,17 +44,6 @@ const ruleLine = Decoration.line({ class: "cm-rule" });
 const frontmatterLine = Decoration.line({ class: "cm-frontmatter" });
 const mathLine = Decoration.line({ class: "cm-mathblock" });
 const tableLine = Decoration.line({ class: "cm-tableblock" });
-
-/** The kinds of callout that look alike. Others look like a note. */
-const CALLOUTS: Record<string, string> = Object.fromEntries(
-  Object.entries({
-    tip: "tip hint important success check done",
-    warning: "warning caution attention question help faq",
-    danger: "danger error bug failure fail missing",
-    example: "example",
-    quote: "quote cite",
-  }).flatMap(([look, names]) => names.split(" ").map((name) => [name, look])),
-);
 
 /** What `> [!type] Title` names a callout that has no title. */
 class CalloutName extends WidgetType {
@@ -184,11 +174,11 @@ export function decorate(
   };
 
   const blocks = shownBlocks(state);
-  /** Whether a widget is there instead. */
-  const replaced = (at: number) => {
+  /** Whether a widget is there instead of all of it. */
+  const replaced = ({ from: start, to: end }: { from: number; to: number }) => {
     let found = false;
-    blocks.between(at, at, (from, to) => {
-      found ||= from <= at && to > at;
+    blocks.between(start, start, (from, to) => {
+      found ||= from <= start && to > start && to >= end;
     });
     return found;
   };
@@ -205,7 +195,7 @@ export function decorate(
         if (frontmatter && node.from < frontmatter && node.name !== "Document") {
           return node.to > frontmatter;
         }
-        if (replaced(node.from) && node.name !== "Document") return false;
+        if (replaced(node) && node.name !== "Document") return false;
         const span = spans[node.name];
         const heading = headings[node.name];
         if (heading) {
@@ -282,29 +272,22 @@ export function decorate(
           case "Blockquote": {
             // One inside another looks like the outer one.
             if (node.parent?.name === "Blockquote") break;
-            const first = doc.lineAt(node.from);
-            const title = /^(\s*>\s*)(\[!([\w-]+)\][+-]?[ \t]*)(.*)$/.exec(first.text);
-            const [, before = "", mark = "", name = "", rest = ""] = title ?? [];
-            if (!title || first.from + before.length < node.from) {
+            const callout = calloutAt(doc, node.from);
+            if (!callout) {
               eachLine(node.from, node.to, quoteLine);
               break;
             }
-            const look = CALLOUTS[name.toLowerCase()] ?? "note";
-            eachLine(
-              node.from,
-              node.to,
-              Decoration.line({ class: `cm-callout cm-callout-${look}` }),
-            );
+            const first = doc.lineAt(node.from);
+            eachLine(node.from, node.to, Decoration.line({ class: callout.class }));
             found.push(Decoration.line({ class: "cm-callout-title" }).range(first.from));
             found.push(
               Decoration.line({ class: "cm-callout-end" }).range(doc.lineAt(node.to).from),
             );
             if (active(first.from, first.to)) break;
-            const at = first.from + before.length;
-            if (rest.trim()) hide(at, at + mark.length);
+            if (callout.title.trim()) hide(callout.from, callout.to);
             else {
-              const widget = new CalloutName(name);
-              found.push(Decoration.replace({ widget }).range(at, at + mark.length));
+              const widget = new CalloutName(callout.name);
+              found.push(Decoration.replace({ widget }).range(callout.from, callout.to));
             }
             break;
           }

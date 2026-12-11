@@ -77,25 +77,50 @@ export class MathWidget extends WidgetType {
 
 const endings = new WeakMap<HTMLElement, () => void>();
 
+/** What a block is in. */
+export interface Inside {
+  /** The space before it, in a list. */
+  indent: string;
+  /** The classes of a quote's or callout's lines. */
+  class: string;
+}
+
+const NOTHING: Inside = { indent: "", class: "" };
+
 /** A code block that the app draws. */
 export class CodeWidget extends WidgetType {
   constructor(
     readonly source: string,
     readonly draw: DrawCode,
     readonly marked = false,
+    readonly inside: Inside = NOTHING,
   ) {
     super();
   }
 
   override eq(other: CodeWidget) {
-    return other.source === this.source && other.draw === this.draw && other.marked === this.marked;
+    return (
+      other.source === this.source &&
+      other.draw === this.draw &&
+      other.marked === this.marked &&
+      other.inside.indent === this.inside.indent &&
+      other.inside.class === this.inside.class
+    );
   }
 
   override toDOM(view: EditorView) {
     const element = document.createElement("div");
-    element.className = "cm-block cm-drawn-code";
+    element.className = `cm-block cm-drawn-code ${this.inside.class}`.trimEnd();
+    let place = element;
+    if (this.inside.indent) {
+      element.classList.add("cm-indented");
+      const indent = document.createElement("span");
+      indent.textContent = this.inside.indent;
+      place = document.createElement("div");
+      element.append(indent, place);
+    }
     element.classList.toggle("cm-agent", this.marked);
-    const end = this.draw(this.source, element, view.state.facet(context)?.from ?? null);
+    const end = this.draw(this.source, place, view.state.facet(context)?.from ?? null);
     // It may be drawn only later, or drawn again.
     const resized = new ResizeObserver(() => view.requestMeasure());
     resized.observe(element);
@@ -103,7 +128,7 @@ export class CodeWidget extends WidgetType {
       resized.disconnect();
       end?.();
     });
-    drawn(element, "code", view);
+    drawn(place, "code", view);
     editOnClick(element, view);
     return element;
   }

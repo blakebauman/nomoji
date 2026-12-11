@@ -1,12 +1,15 @@
 import type { DrawCode } from "@nomoji/editor";
 import type { MermaidConfig } from "mermaid";
 import { readColor } from "../../workspace/colors";
+import { FIT, type Zoom, zoomable } from "./zoom";
 
 /** How many diagrams to remember, so that ones that come back into view don't make the page jump. */
 const REMEMBERED = 50;
 
 /** What has been drawn, by its source and colors. The last used is last. */
 const remembered = new Map<string, string>();
+/** How diagrams were zoomed, by their source. */
+const zooms = new Map<string, Zoom>();
 /** What draws again the diagrams that show, when colors change. */
 const showing = new Set<() => void>();
 /** Mermaid has one configuration for everything, so diagrams are drawn one at a time. */
@@ -22,7 +25,10 @@ export const drawDiagram: DrawCode = (source, element) => {
   const place = document.createElement("div");
   place.className = "cm-diagram";
   // Keeps the styles in a diagram, which may be an agent's, from the rest of the app.
-  const inside = place.attachShadow({ mode: "open" });
+  const zooming = zoomable(place, zooms.get(source) ?? FIT, (zoom) => {
+    if (zoom.scale === 1) zooms.delete(source);
+    else remember(zooms, source, zoom);
+  });
   const problem = document.createElement("pre");
   problem.className = "cm-diagram-problem";
   // Until it has been drawn.
@@ -32,8 +38,8 @@ export const drawDiagram: DrawCode = (source, element) => {
   let stopped = false;
   let wanted = "";
   const show = (svg: string) => {
-    inside.replaceChildren(pictureOf(svg));
-    element.replaceChildren(place);
+    if (place.parentElement !== element) element.replaceChildren(place);
+    zooming.show(pictureOf(svg));
   };
   const draw = () => {
     current ??= themeColors();
@@ -43,7 +49,7 @@ export const drawDiagram: DrawCode = (source, element) => {
     wanted = key;
     const known = remembered.get(key);
     if (known !== undefined) {
-      remember(key, known);
+      remember(remembered, key, known);
       show(known);
       return;
     }
@@ -52,7 +58,7 @@ export const drawDiagram: DrawCode = (source, element) => {
       if (!isWanted()) return;
       try {
         const svg = await render(source, colors);
-        remember(key, svg);
+        remember(remembered, key, svg);
         if (isWanted()) show(svg);
       } catch (error) {
         if (!isWanted()) return;
@@ -67,6 +73,7 @@ export const drawDiagram: DrawCode = (source, element) => {
   return () => {
     stopped = true;
     showing.delete(draw);
+    zooming.stop();
   };
 };
 
@@ -77,12 +84,12 @@ async function render(source: string, colors: Colors): Promise<string> {
   return svg;
 }
 
-function remember(key: string, svg: string) {
-  remembered.delete(key);
-  remembered.set(key, svg);
-  for (const oldest of remembered.keys()) {
-    if (remembered.size <= REMEMBERED) break;
-    remembered.delete(oldest);
+function remember<Value>(all: Map<string, Value>, key: string, value: Value) {
+  all.delete(key);
+  all.set(key, value);
+  for (const oldest of all.keys()) {
+    if (all.size <= REMEMBERED) break;
+    all.delete(oldest);
   }
 }
 
@@ -96,6 +103,10 @@ function pictureOf(svg: string): HTMLElement {
   if (drawn) {
     drawn.style.display = "block";
     drawn.style.margin = "0 auto";
+    // Some have a width of their own, which may not fit.
+    const most = drawn.style.maxWidth;
+    drawn.style.maxWidth = most ? `min(100%, ${most})` : "100%";
+    drawn.style.height = "auto";
   }
   // A link would take the window away from the app.
   for (const link of picture.querySelectorAll("a")) {

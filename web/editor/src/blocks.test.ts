@@ -97,3 +97,43 @@ test("code blocks become widgets if there is a way to draw them", () => {
   });
   expect(sources).toEqual(["a\n\nb", ""]);
 });
+
+test("code blocks in lists, quotes and callouts become widgets, with only their own text", () => {
+  const draw: DrawCode = () => undefined;
+  const host = {
+    follow() {},
+    embed: () => Promise.resolve(null),
+    codeBlock: (language: string) => (language === "dot" ? draw : null),
+    drawn() {},
+    math: () => Promise.reject(),
+  };
+  const nest = () => {
+    throw new Error("nothing is nested");
+  };
+  const inside = context.of({ host, from: null, depth: 0, nest });
+  const drawn = (doc: string) => {
+    const found: [string, string, string][] = [];
+    const state = stateOf(doc, inside);
+    shownBlocks(state).between(0, doc.length, (_from, _to, { spec }) => {
+      found.push([spec.widget.source, spec.widget.inside.indent, spec.widget.inside.class]);
+    });
+    return found;
+  };
+  const code = (before: string) =>
+    ["```dot", "a", "", "  b", "```"].map((line) => before + line).join("\n");
+  expect(drawn(`- one\n${code("  ")}\n- two`)).toEqual([["a\n\n  b", "  ", ""]]);
+  expect(drawn(`1. one\n   - two\n\n${code("     ")}`)).toEqual([["a\n\n  b", "     ", ""]]);
+  expect(drawn(`${code("> ")}\n> after`)).toEqual([["a\n\n  b", "", "cm-quote"]]);
+  const tip = "cm-callout cm-callout-tip";
+  expect(drawn(`> [!tip] T\n${code("> ")}\n> after`)).toEqual([["a\n\n  b", "", tip]]);
+  expect(drawn(`> [!tip] T\n${code("> ")}\n\nafter`)).toEqual([
+    ["a\n\n  b", "", `${tip} cm-callout-end`],
+  ]);
+  expect(drawn(`> [!tip]\n> - one\n${code(">   ")}\n> x`)).toEqual([["a\n\n  b", "  ", tip]]);
+  // That would hide the list's mark.
+  expect(drawn("- ```dot\n  a\n  ```")).toEqual([]);
+  // Nothing else is drawn in these.
+  expect(found(stateOf("- one\n\n  ![[a]]\n\n> $$x$$\n\n$$y$$", inside))).toEqual([
+    ["MathWidget", "$$y$$"],
+  ]);
+});

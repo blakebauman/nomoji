@@ -92,3 +92,85 @@ flowchart LR
   expect(page.url()).toBe(at);
   expect(await page.evaluate(() => Reflect.get(window, "__bad"))).toBeUndefined();
 });
+
+test("diagrams in lists and callouts are drawn", async ({ page, vault }) => {
+  const code = (before: string, label: string) =>
+    [`${FENCE}mermaid`, "flowchart LR", `  a[${label}] --> b`, FENCE]
+      .map((line) => before + line)
+      .join("\n");
+  const doc = `Top\n\n- one\n${code("  ", "Listed")}\n- two\n\n> [!tip] Title\n${code("> ", "Called")}\n> after\n`;
+  await open(page, vault, { "A.md": doc });
+  await row(page, "A").click();
+  const diagrams = editor(page).locator(".cm-diagram");
+  await expect(diagrams).toHaveCount(2);
+  await expect(diagrams.nth(0)).toContainText("Listed");
+  await expect(diagrams.nth(1)).toContainText("Called");
+  // It continues the callout, whose other lines look as they did.
+  const background = (element: Element) => getComputedStyle(element).backgroundColor;
+  const title = await editor(page).locator(".cm-callout-title").evaluate(background);
+  const block = editor(page).locator(".cm-block.cm-callout");
+  expect(await block.evaluate(background)).toBe(title);
+  await expect(editor(page).locator(".cm-line.cm-callout-end")).toHaveText("after");
+
+  await diagrams
+    .nth(1)
+    .locator("svg")
+    .click({ position: { x: 5, y: 5 } });
+  await expect(editor(page)).toContainText("a[Called]");
+  await expect(diagrams).toHaveCount(1);
+});
+
+test("a diagram can be zoomed and moved", async ({ page, vault }) => {
+  await open(page, vault, { "A.md": note("flowchart LR\n  a[First] --> b[Second]") });
+  await row(page, "A").click();
+  const diagram = editor(page).locator(".cm-diagram");
+  const svg = diagram.locator("svg");
+  const at = async () => {
+    const box = await svg.boundingBox();
+    if (!box) throw new Error("the diagram isn't there");
+    return box;
+  };
+  await expect(svg).toBeVisible();
+  const first = await at();
+  const out = diagram.getByRole("button", { name: "Zoom out" });
+  await diagram.hover();
+  await expect(out).toHaveAttribute("aria-disabled", "true");
+  await diagram.getByRole("button", { name: "Zoom in" }).click();
+  await diagram.getByRole("button", { name: "Zoom in" }).click();
+  expect((await at()).width).toBeCloseTo(first.width * 1.96, 0);
+  // Not its source.
+  await expect(svg).toBeVisible();
+
+  // Dragging moves it, and it stays as it is in other colors.
+  const frame = await diagram.boundingBox();
+  if (!frame) throw new Error("the diagram isn't there");
+  const [x, y] = [frame.x + frame.width / 2, frame.y + frame.height / 2];
+  const before = await at();
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 30, y, { steps: 3 });
+  await page.mouse.up();
+  expect((await at()).x).toBeCloseTo(before.x - 30, 0);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(500);
+  expect((await at()).x).toBeCloseTo(before.x - 30, 0);
+
+  // From the keyboard.
+  await diagram.getByRole("button", { name: "Zoom in" }).focus();
+  await page.keyboard.press("ArrowRight");
+  expect((await at()).x).toBeCloseTo(before.x - 90, 0);
+  await diagram.getByRole("button", { name: "Show all of the diagram" }).press("Enter");
+  expect((await at()).width).toBeCloseTo(first.width, 0);
+
+  // Pinching, which is as holding Ctrl and scrolling.
+  await page.mouse.move(x, frame.y + 20);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -40);
+  await page.keyboard.up("Control");
+  await expect.poll(async () => (await at()).width).toBeGreaterThan(first.width * 1.2);
+
+  // A click still shows the source.
+  await page.mouse.click(x, frame.y + 20);
+  await expect(svg).toBeHidden();
+  await expect(editor(page)).toContainText("flowchart LR");
+});

@@ -5,9 +5,12 @@ import {
   Prec,
   StateEffect,
   StateField,
+  type Text,
   type Transaction,
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap } from "@codemirror/view";
+import type { SyntaxNode } from "@lezer/common";
+import { calloutAt } from "./callouts";
 import { highlights } from "./highlights";
 import { context, MAX_DEPTH } from "./host";
 import { linkOf } from "./links";
@@ -32,40 +35,88 @@ function findBlocks(state: EditorState, version: number): Block[] {
   const read = (from: number, to: number) => doc.sliceString(from, to);
   const nested = state.facet(context)?.depth ?? 0;
   const cursor = syntaxTree(state).cursor();
-  // Only the top level, so that this is quick however much is in each.
   if (!cursor.firstChild()) return found;
-  do {
+  // Only the top level, so that this is quick however much is in each, and code in what can hold it.
+  let depth = 0;
+  for (;;) {
     const { name, from: start, to: end } = cursor;
     const add = (widget: Block["widget"]) => {
       found.push({ from: doc.lineAt(start).from, to: doc.lineAt(end).to, widget });
     };
-    if (name === "Table") {
+    if (name === "FencedCode") {
+      const code = drawnCode(state, cursor.node);
+      if (code) add(code);
+    } else if (depth > 0) {
+      // Other things are drawn only at the top level.
+    } else if (name === "Table") {
       const source = read(start, end);
       add((marked) => new TableWidget(source, marked));
     } else if (name === "BlockMath") {
       const [open, close] = cursor.node.getChildren("MathMark");
-      if (!open || !close) continue;
-      const source = read(open.to, close.from).trim();
-      add((marked) => new MathWidget(source, true, marked));
-    } else if (name === "FencedCode") {
-      const info = cursor.node.getChild("CodeInfo");
-      const [, close] = cursor.node.getChildren("CodeMark");
-      // One that is still being written has no end.
-      if (!info || !close) continue;
-      const language = read(info.from, info.to).split(/\s/)[0] ?? "";
-      const draw = state.facet(context)?.host.codeBlock(language.toLowerCase());
-      if (!draw) continue;
-      const first = doc.lineAt(info.to).to + 1;
-      const source = read(first, Math.max(first, doc.lineAt(close.from).from - 1));
-      add((marked) => new CodeWidget(source, draw, marked));
+      if (open && close) {
+        const source = read(open.to, close.from).trim();
+        add((marked) => new MathWidget(source, true, marked));
+      }
     } else if (name === "Paragraph" && read(start, start + 2).startsWith("![")) {
       const embed = cursor.node.firstChild;
-      if (embed?.from !== start || embed.to !== end || nested >= MAX_DEPTH) continue;
-      const widget = embedWidget(embed, read, true, version);
-      if (widget) add(widget);
+      if (embed?.from === start && embed.to === end && nested < MAX_DEPTH) {
+        const widget = embedWidget(embed, read, true, version);
+        if (widget) add(widget);
+      }
     }
-  } while (cursor.nextSibling());
-  return found;
+    if (HOLDS_CODE.has(name) && cursor.firstChild()) {
+      depth++;
+      continue;
+    }
+    while (!cursor.nextSibling()) {
+      if (depth === 0) return found;
+      cursor.parent();
+      depth--;
+    }
+  }
+}
+
+/** What else can hold code. */
+const HOLDS_CODE = new Set(["Blockquote", "BulletList", "OrderedList", "ListItem"]);
+
+/** A widget for a code block, if there is a way to draw it. */
+function drawnCode(state: EditorState, node: SyntaxNode): Block["widget"] | null {
+  const { doc } = state;
+  const info = node.getChild("CodeInfo");
+  const [, close] = node.getChildren("CodeMark");
+  // One that is still being written has no end.
+  if (!info || !close) return null;
+  const language = doc.sliceString(info.from, info.to).split(/\s/)[0] ?? "";
+  const draw = state.facet(context)?.host.codeBlock(language.toLowerCase());
+  if (!draw) return null;
+  if (!node.parent?.parent) {
+    const first = doc.lineAt(info.to).to + 1;
+    const source = doc.sliceString(first, Math.max(first, doc.lineAt(close.from).from - 1));
+    return (marked) => new CodeWidget(source, draw, marked);
+  }
+  const line = doc.lineAt(node.from);
+  const before = line.text.slice(0, node.from - line.from);
+  // A widget takes whole lines, and would hide a list's mark.
+  if (!/^[\s>]*$/.test(before)) return null;
+  // Without what each line starts with, as that is the list's or quote's.
+  const source = node
+    .getChildren("CodeText")
+    .map(({ from, to }) => doc.sliceString(from, to))
+    .join("");
+  const inside = { indent: before.replace(/>[ \t]?/g, ""), class: quoteClass(doc, node) };
+  return (marked) => new CodeWidget(source, draw, marked, inside);
+}
+
+/** The classes of the lines of the quote or callout that something is in. */
+function quoteClass(doc: Text, node: SyntaxNode): string {
+  // One inside another looks like the outer one.
+  let quote: SyntaxNode | null = null;
+  for (let at = node.parent; at; at = at.parent) if (at.name === "Blockquote") quote = at;
+  if (!quote) return "";
+  const callout = calloutAt(doc, quote.from);
+  if (!callout) return "cm-quote";
+  const last = doc.lineAt(quote.to).from <= node.to;
+  return last ? `${callout.class} cm-callout-end` : callout.class;
 }
 
 /** A widget for an embed, if it leads into the vault. */
@@ -169,7 +220,7 @@ function enter(view: EditorView, forward: boolean): boolean {
   return true;
 }
 
-/** Shows tables, math and embeds. */
+/** Shows tables, math, embeds and drawn code. */
 export const blocks: Extension = [
   field,
   EditorView.focusChangeEffect.of((_, focusing) => focusChanged.of(focusing)),
