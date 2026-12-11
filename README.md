@@ -34,3 +34,7 @@ Run these from `web/`:
 Rust is in `crates/` (the core) and `apps/desktop/` (the Tauri shell). TypeScript and its tooling are in `web/`.
 
 Design decisions are in `docs/decisions/` and milestone plans are in `docs/plans/`.
+
+## License
+
+[Apache-2.0](LICENSE)

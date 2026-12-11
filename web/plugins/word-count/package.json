@@ -2,6 +2,7 @@
   "name": "@nomoji/plugin-word-count",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node -e \"fs.copyFileSync('manifest.json', 'dist/word-count/manifest.json')\"",
