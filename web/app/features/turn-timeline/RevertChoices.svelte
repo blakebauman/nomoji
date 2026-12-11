@@ -249,7 +249,7 @@
     margin: 0;
     padding: 8px 10px;
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: var(--radius-box);
     font: 12.5px / 1.55 var(--mono);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -273,15 +273,6 @@
     display: flex;
     gap: 6px;
     align-items: center;
-  }
-
-  input {
-    margin: 0;
-    accent-color: var(--accent);
-  }
-
-  input:focus-visible {
-    outline-offset: 2px;
   }
 
   footer {

@@ -27,6 +27,20 @@ export interface Divider<P> {
   rect: Rect;
 }
 
+/** The least that a pane can be, in pixels. */
+export const LEAST_PANE = { width: 160, height: 120 };
+
+/** The least room that shows every pane, in pixels. */
+export function leastRoom<P>(layout: Layout<P>): { width: number; height: number } {
+  if ("pane" in layout) return LEAST_PANE;
+  const inside = layout.children.map(leastRoom);
+  const [widths, heights] = [inside.map(({ width }) => width), inside.map(({ height }) => height)];
+  const sum = (all: number[]) => all.reduce((total, one) => total + one, 0);
+  return layout.vertical
+    ? { width: Math.max(...widths), height: sum(heights) }
+    : { width: sum(widths), height: Math.max(...heights) };
+}
+
 /** The least that a pane gets of its split. */
 const MIN = 0.1;
 

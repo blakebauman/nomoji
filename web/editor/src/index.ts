@@ -1,7 +1,13 @@
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history, historyField, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
-import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import {
+  Compartment,
+  EditorState,
+  type Extension,
+  type StateEffect,
+  type Text,
+} from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { blocks, focusChanged, refreshEmbeds } from "./blocks";
 import { codeColors } from "./code";
@@ -38,6 +44,16 @@ export type {
   Modes,
 };
 
+/** Where the cursor is, how far down the document is scrolled, and what can be undone. */
+export interface Place {
+  anchor: number;
+  head: number;
+  scroll: StateEffect<unknown> | null;
+  /** What `past` is of. */
+  doc: Text;
+  past: unknown;
+}
+
 export interface EditorOptions {
   parent: HTMLElement;
   doc: string;
@@ -51,12 +67,15 @@ export interface EditorOptions {
   host: Host;
   /** The notes to suggest linking to, best first. */
   suggest: (query: string) => LinkSuggestion[];
+  /** Where to start, as `place` gave it. */
+  place?: Place;
 }
 
 export interface Editor {
   /** Replaces the document without calling `onChange`, keeping the cursor's place. */
   replace(doc: string): void;
   focus(): void;
+  place(): Place;
   /** Puts the cursor at the start of a line, counted from 0, and shows it. */
   reveal(line: number): void;
   /** Marks lines, instead of any marked before. The marks stay with their text as it changes. */
@@ -120,6 +139,7 @@ export function createEditor({
   onChange,
   host,
   suggest,
+  place,
 }: EditorOptions): Editor {
   let replacing = false;
   const added = new Compartment();
@@ -133,12 +153,14 @@ export function createEditor({
     nest: (parent, text, from) => embedded(outermost, parent, text, from),
   };
 
-  const createState = (content: string) =>
+  const createState = (content: string, start?: { anchor: number; head: number }, past?: unknown) =>
     EditorState.create({
       doc: content,
+      ...(start ? { selection: start } : {}),
       extensions: [
         EditorState.lineSeparator.of(lineSeparator(content)),
         history(),
+        past ? historyField.init(() => past) : [],
         suggestLinks(suggest),
         formatKeys,
         readOnly ? [] : [formatBar, insertHint],
@@ -158,7 +180,17 @@ export function createEditor({
       ],
     });
 
-  const view = new EditorView({ parent, state: createState(doc) });
+  let state = createState(doc);
+  if (place) {
+    const { length } = state.doc;
+    const start = { anchor: Math.min(place.anchor, length), head: Math.min(place.head, length) };
+    state = createState(doc, start, place.doc.eq(state.doc) ? place.past : undefined);
+  }
+  const view = new EditorView({
+    parent,
+    state,
+    ...(place?.scroll ? { scrollTo: place.scroll } : {}),
+  });
 
   return {
     replace(next) {
@@ -174,6 +206,14 @@ export function createEditor({
       replacing = false;
     },
     focus: () => view.focus(),
+    place() {
+      const { anchor, head } = view.state.selection.main;
+      // One that is hidden is scrolled nowhere.
+      const shows = view.scrollDOM.clientHeight > 0;
+      const { state } = view;
+      const scroll = shows ? view.scrollSnapshot() : null;
+      return { anchor, head, scroll, doc: state.doc, past: state.field(historyField) };
+    },
     reveal(line) {
       const { doc } = view.state;
       const { from } = doc.line(Math.min(line + 1, doc.lines));

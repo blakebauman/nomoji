@@ -45,7 +45,7 @@
       <label>
         <span>{info.name} <span class="muted">{info.version}</span></span>
         <input
-          type="checkbox"
+          class="switch" type="checkbox"
           disabled={info.state.kind === "broken"}
           checked={info.state.kind === "on"}
           onchange={(event) => change(info, event.currentTarget)}
@@ -100,11 +100,6 @@
     overflow-wrap: anywhere;
   }
 
-  input {
-    margin: 0;
-    accent-color: var(--accent);
-  }
-
   p {
     margin: 0;
     color: var(--muted);
@@ -124,7 +119,7 @@
     gap: 8px;
     padding: 12px;
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: var(--radius-box);
   }
 
   .ask p {

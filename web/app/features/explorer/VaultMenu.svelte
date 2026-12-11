@@ -99,20 +99,20 @@
     min-width: 180px;
     max-width: 320px;
     margin: 0;
-    padding: 4px;
+    padding: 6px;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: var(--radius-popup);
     background: var(--popover);
     color: var(--ink);
-    box-shadow: 0 6px 20px oklch(0 0 0 / 0.16);
+    box-shadow: var(--shadow-menu);
   }
 
   .menu button {
     display: block;
     width: 100%;
-    padding: 5px 10px;
+    padding: 6px 10px;
     overflow: hidden;
-    border-radius: 6px;
+    border-radius: var(--radius);
     text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -120,7 +120,6 @@
 
   .menu button:hover,
   .menu button:focus-visible {
-    outline: none;
     background: var(--hover);
   }
 

@@ -34,36 +34,6 @@
           "oklch(0.95 0.04 293.5)"
         ]
       },
-      "accent-hover": {
-        "role": "primary",
-        "displayName": "Violet, Hover",
-        "canonical": "oklch(0.491 0.241 292.6)",
-        "tonalRamp": [
-          "oklch(0.15 0.096 292.6)",
-          "oklch(0.26 0.169 292.6)",
-          "oklch(0.38 0.229 292.6)",
-          "oklch(0.5 0.241 292.6)",
-          "oklch(0.61 0.241 292.6)",
-          "oklch(0.73 0.205 292.6)",
-          "oklch(0.84 0.133 292.6)",
-          "oklch(0.95 0.06 292.6)"
-        ]
-      },
-      "accent-hover-dark": {
-        "role": "primary",
-        "displayName": "Violet, Hover (dark)",
-        "canonical": "oklch(0.811 0.101 293.6)",
-        "tonalRamp": [
-          "oklch(0.15 0.04 293.6)",
-          "oklch(0.26 0.071 293.6)",
-          "oklch(0.38 0.096 293.6)",
-          "oklch(0.5 0.101 293.6)",
-          "oklch(0.61 0.101 293.6)",
-          "oklch(0.73 0.086 293.6)",
-          "oklch(0.84 0.056 293.6)",
-          "oklch(0.95 0.025 293.6)"
-        ]
-      },
       "on-accent": {
         "role": "primary",
         "displayName": "Text on Violet",
@@ -95,33 +65,33 @@
         ]
       },
       "selected": {
-        "role": "primary",
-        "displayName": "Violet Wash",
-        "canonical": "oklch(0.943 0.028 294.6)",
+        "role": "neutral",
+        "displayName": "Selected",
+        "canonical": "oklch(0.94 0 0)",
         "tonalRamp": [
-          "oklch(0.15 0.011 294.6)",
-          "oklch(0.26 0.02 294.6)",
-          "oklch(0.38 0.027 294.6)",
-          "oklch(0.5 0.028 294.6)",
-          "oklch(0.61 0.028 294.6)",
-          "oklch(0.73 0.024 294.6)",
-          "oklch(0.84 0.015 294.6)",
-          "oklch(0.95 0.007 294.6)"
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
         ]
       },
       "selected-dark": {
-        "role": "primary",
-        "displayName": "Violet Wash (dark)",
-        "canonical": "oklch(0.29 0.07 292)",
+        "role": "neutral",
+        "displayName": "Selected (dark)",
+        "canonical": "oklch(0.31 0 0)",
         "tonalRamp": [
-          "oklch(0.15 0.028 292)",
-          "oklch(0.26 0.049 292)",
-          "oklch(0.38 0.067 292)",
-          "oklch(0.5 0.07 292)",
-          "oklch(0.61 0.07 292)",
-          "oklch(0.73 0.06 292)",
-          "oklch(0.84 0.039 292)",
-          "oklch(0.95 0.018 292)"
+          "oklch(0.15 0 0)",
+          "oklch(0.26 0 0)",
+          "oklch(0.38 0 0)",
+          "oklch(0.5 0 0)",
+          "oklch(0.61 0 0)",
+          "oklch(0.73 0 0)",
+          "oklch(0.84 0 0)",
+          "oklch(0.95 0 0)"
         ]
       },
       "agent-mark": {
@@ -337,7 +307,7 @@
       "hover": {
         "role": "neutral",
         "displayName": "Hover",
-        "canonical": "oklch(0.955 0 0)",
+        "canonical": "oklch(0.96 0 0)",
         "tonalRamp": [
           "oklch(0.15 0 0)",
           "oklch(0.26 0 0)",
@@ -484,36 +454,6 @@
           "oklch(0.95 0 0)"
         ]
       },
-      "strip": {
-        "role": "neutral",
-        "displayName": "Strip",
-        "canonical": "oklch(0.985 0 0)",
-        "tonalRamp": [
-          "oklch(0.15 0 0)",
-          "oklch(0.26 0 0)",
-          "oklch(0.38 0 0)",
-          "oklch(0.5 0 0)",
-          "oklch(0.61 0 0)",
-          "oklch(0.73 0 0)",
-          "oklch(0.84 0 0)",
-          "oklch(0.95 0 0)"
-        ]
-      },
-      "strip-dark": {
-        "role": "neutral",
-        "displayName": "Strip (dark)",
-        "canonical": "oklch(0.205 0 0)",
-        "tonalRamp": [
-          "oklch(0.15 0 0)",
-          "oklch(0.26 0 0)",
-          "oklch(0.38 0 0)",
-          "oklch(0.5 0 0)",
-          "oklch(0.61 0 0)",
-          "oklch(0.73 0 0)",
-          "oklch(0.84 0 0)",
-          "oklch(0.95 0 0)"
-        ]
-      },
       "edge": {
         "role": "neutral",
         "displayName": "Edge",
@@ -574,18 +514,13 @@
     "shadows": [
       {
         "name": "menu",
-        "value": "0 6px 20px oklch(0 0 0 / 0.16)",
+        "value": "0 10px 15px -3px oklch(0 0 0 / 0.1), 0 4px 6px -4px oklch(0 0 0 / 0.1)",
         "purpose": "Menus and completions."
       },
       {
         "name": "dialog",
-        "value": "0 8px 30px oklch(0 0 0 / 0.18)",
+        "value": "0 20px 25px -5px oklch(0 0 0 / 0.1), 0 8px 10px -6px oklch(0 0 0 / 0.1)",
         "purpose": "The palette, the quick switcher and prompts."
-      },
-      {
-        "name": "selected-tab",
-        "value": "inset 0 2px 0 var(--accent)",
-        "purpose": "Along the top of the selected tab."
       },
       {
         "name": "pane-in-use",
@@ -603,6 +538,11 @@
         "name": "chevron",
         "value": "transform 120ms ease-out",
         "purpose": "A folder's chevron turning. Off with reduced motion."
+      },
+      {
+        "name": "dialog",
+        "value": "opacity 120ms ease-out, scale 120ms ease-out",
+        "purpose": "A dialog coming forward. Off with reduced motion."
       }
     ],
     "breakpoints": [
@@ -610,6 +550,11 @@
         "name": "turn-memo-beside",
         "value": "720px",
         "purpose": "A container width: a turn puts its memo beside its changes."
+      },
+      {
+        "name": "details-over",
+        "value": "640px",
+        "purpose": "A window width: below it, the details come over the note."
       }
     ]
   },
@@ -620,7 +565,7 @@
       "refersTo": "button",
       "description": "The standard button, for most actions.",
       "html": "<button class=\"ds-button\">Settings</button>",
-      "css": ".ds-button { font: 13px / 1.4 var(--sans); color: var(--ink); padding: 4px 11px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--bg); } .ds-button:hover:not(:disabled) { background: var(--hover); } .ds-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } .ds-button:disabled { opacity: 0.5; }"
+      "css": ".ds-button { font: 13px / 1.4 var(--sans); color: var(--ink); padding: 5px 13px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); font-weight: 500; } .ds-button:hover:not(:disabled) { background: var(--hover); } .ds-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } .ds-button:disabled { opacity: 0.5; }"
     },
     {
       "name": "Main Button",
@@ -628,7 +573,7 @@
       "refersTo": "button-main",
       "description": "The one main action in a group.",
       "html": "<button class=\"ds-button ds-button-main\">Allow</button>",
-      "css": ".ds-button { font: 13px / 1.4 var(--sans); color: var(--ink); padding: 4px 11px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--bg); } .ds-button:hover:not(:disabled) { background: var(--hover); } .ds-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } .ds-button:disabled { opacity: 0.5; } .ds-button-main { border-color: var(--accent); background: var(--accent); color: var(--on-accent); } .ds-button-main:hover:not(:disabled) { background: var(--accent-hover); }"
+      "css": ".ds-button { font: 13px / 1.4 var(--sans); color: var(--ink); padding: 5px 13px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); font-weight: 500; } .ds-button:hover:not(:disabled) { background: var(--hover); } .ds-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } .ds-button:disabled { opacity: 0.5; } .ds-button-main { border-color: transparent; background: var(--primary); color: var(--on-primary); } .ds-button-main:hover:not(:disabled) { background: var(--primary-hover); }"
     },
     {
       "name": "Icon Strip",
@@ -636,14 +581,14 @@
       "refersTo": "icon-button",
       "description": "Icon buttons that choose what the sidebar shows, one of them with a count.",
       "html": "<div class=\"ds-ribbon\"><button class=\"ds-icon ds-on\" aria-label=\"Files\" aria-pressed=\"true\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8\"/><path d=\"M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z\"/><path d=\"M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1\"/></svg></button><button class=\"ds-icon\" aria-label=\"Review, 1 turn\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\"/><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11\"/></svg><span class=\"ds-count\">1</span></button></div>",
-      "css": ".ds-ribbon { display: flex; flex-direction: column; gap: 4px; width: 45px; padding: 6px; background: var(--strip); } .ds-icon { position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius); background: none; color: var(--muted); } .ds-icon:hover { background: var(--hover); color: var(--ink); } .ds-icon:active { background: var(--line); } .ds-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } .ds-on { background: var(--selected); color: var(--accent); } .ds-count { position: absolute; top: 0; right: 0; min-width: 13px; padding: 0 3px; border-radius: 7px; background: var(--accent); color: var(--on-accent); font: 600 9px/13px var(--sans); text-align: center; }"
+      "css": ".ds-ribbon { display: flex; flex-direction: column; gap: 4px; width: 45px; padding: 6px; background: var(--panel); } .ds-icon { position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius); background: none; color: var(--muted); } .ds-icon:hover { background: var(--hover); color: var(--ink); } .ds-icon:active { background: var(--line); } .ds-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } .ds-on { background: var(--selected); color: var(--accent); } .ds-count { position: absolute; top: 0; right: 0; min-width: 13px; padding: 0 3px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: 600 9px/13px var(--sans); text-align: center; }"
     },
     {
       "name": "Panel Tabs",
       "kind": "nav",
       "description": "Words that choose what a panel shows.",
       "html": "<div class=\"ds-tabs\" role=\"tablist\"><button class=\"ds-tab\" role=\"tab\" aria-selected=\"true\">Backlinks</button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">History</button></div>",
-      "css": ".ds-tabs { display: flex; gap: 2px; padding: 6px; background: var(--panel); } .ds-tab { font: 13px / 1.4 var(--sans); padding: 4px 8px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); } .ds-tab:hover { background: var(--hover); color: var(--ink); } .ds-tab[aria-selected=\"true\"] { background: var(--selected); color: var(--ink); } .ds-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }"
+      "css": ".ds-tabs { display: flex; gap: 2px; padding: 6px; background: var(--panel); } .ds-tab { font: 13px / 1.4 var(--sans); padding: 4px 10px; border: 0; border-radius: 999px; font-weight: 500; background: none; color: var(--muted); } .ds-tab:hover { background: var(--hover); color: var(--ink); } .ds-tab[aria-selected=\"true\"] { background: var(--selected); color: var(--ink); } .ds-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }"
     },
     {
       "name": "Text Field",
@@ -651,7 +596,7 @@
       "refersTo": "field",
       "description": "A field for one line of text.",
       "html": "<input class=\"ds-field\" type=\"search\" placeholder=\"Search\" aria-label=\"Search\">",
-      "css": ".ds-field { font: 13px / 1.4 var(--sans); color: var(--ink); width: 100%; padding: 4px 8px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--bg); } .ds-field::placeholder { color: var(--muted); } .ds-field:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }"
+      "css": ".ds-field { font: 13px / 1.4 var(--sans); color: var(--ink); width: 100%; padding: 5px 12px; border: 1px solid var(--edge); border-radius: 999px; background: var(--field); } .ds-field::placeholder { color: var(--muted); } .ds-field:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }"
     },
     {
       "name": "Row",
@@ -659,44 +604,45 @@
       "refersTo": "row",
       "description": "A note in the list, at rest and chosen.",
       "html": "<div class=\"ds-rows\"><div class=\"ds-row\">Plan</div><div class=\"ds-row ds-row-on\">Other</div></div>",
-      "css": ".ds-rows { font: 13px / 1.4 var(--sans); color: var(--ink); font-size: 14px; padding: 6px 0; background: var(--panel); } .ds-row { display: flex; align-items: center; height: 30px; padding: 0 15px; cursor: default; } .ds-row:hover { background: var(--hover); } .ds-row-on, .ds-row-on:hover { background: var(--selected); color: var(--accent); }"
+      "css": ".ds-rows { font: 13px / 1.4 var(--sans); color: var(--ink); font-size: 14px; padding: 6px; background: var(--panel); } .ds-row { display: flex; align-items: center; height: 30px; padding: 0 9px; border-radius: var(--radius); cursor: default; } .ds-row:hover { background: var(--hover); } .ds-row-on, .ds-row-on:hover { background: var(--selected); color: var(--accent); }"
     },
     {
       "name": "Menu",
       "kind": "custom",
       "description": "A menu that floats over the page.",
       "html": "<div class=\"ds-menu\"><button>Rename</button><button class=\"ds-danger\">Delete</button></div>",
-      "css": ".ds-menu { width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--popover); box-shadow: 0 6px 20px oklch(0 0 0 / 0.16); } .ds-menu button { font: 13px / 1.4 var(--sans); color: var(--ink); display: block; width: 100%; padding: 5px 10px; border: 0; border-radius: 6px; background: none; text-align: left; } .ds-menu button:hover, .ds-menu button:focus-visible { background: var(--hover); } .ds-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } .ds-menu .ds-danger { color: var(--danger); }"
+      "css": ".ds-menu { width: 160px; padding: 6px; border: 1px solid var(--line); border-radius: 16px; background: var(--popover); box-shadow: 0 10px 15px -3px oklch(0 0 0 / 0.1), 0 4px 6px -4px oklch(0 0 0 / 0.1); } .ds-menu button { font: 13px / 1.4 var(--sans); color: var(--ink); display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: var(--radius); background: none; text-align: left; } .ds-menu button:hover, .ds-menu button:focus-visible { background: var(--hover); } .ds-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } .ds-menu .ds-danger { color: var(--danger); }"
     },
     {
       "name": "Turn",
       "kind": "custom",
       "description": "What was done, by whom, and whether it waits for review.",
       "html": "<button class=\"ds-turn\"><span>Expand the plan</span><span class=\"ds-who\"><span>researcher · 3:12 PM</span><span class=\"ds-status\">To review</span></span></button>",
-      "css": ".ds-turn { font: 13px / 1.4 var(--sans); color: var(--ink); display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius); background: none; text-align: left; } .ds-turn:hover { background: var(--hover); } .ds-turn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } .ds-who { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; } .ds-status { color: var(--ink); }"
+      "css": ".ds-turn { font: 13px / 1.4 var(--sans); color: var(--ink); display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius); background: none; text-align: left; } .ds-turn:hover { background: var(--hover); } .ds-turn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } .ds-who { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; } .ds-status { padding: 0 7px; border-radius: 999px; background: color-mix(in oklab, var(--ink) 10%, transparent); color: var(--ink); font: 500 11px/18px var(--sans); }"
     },
     {
       "name": "Approval",
       "kind": "card",
       "description": "What an agent may do only if you allow it, with its diff.",
       "html": "<section class=\"ds-approval\"><h3>Change Plan.md</h3><div class=\"ds-diff\"><div class=\"ds-removed\"><span>−</span>Ship in May</div><div class=\"ds-added\"><span>+</span>Ship in June</div></div><div class=\"ds-actions\"><button class=\"ds-button\">Deny</button><button class=\"ds-button ds-button-main\">Allow</button></div></section>",
-      "css": ".ds-approval { font: 13px / 1.4 var(--sans); color: var(--ink); padding: 12px 14px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--bg); } .ds-approval h3 { margin: 0 0 6px; font-size: 13px; } .ds-diff { margin-bottom: 10px; padding: 6px 0; border: 1px solid var(--line); border-radius: var(--radius); font: 12.5px / 1.55 var(--mono); } .ds-diff > div { display: grid; grid-template-columns: 24px 1fr; } .ds-diff span { color: var(--muted); text-align: center; } .ds-added { background: var(--added); } .ds-removed { background: var(--removed); } .ds-actions { display: flex; justify-content: end; gap: 8px; } .ds-button { font: 13px / 1.4 var(--sans); color: var(--ink); padding: 4px 11px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--bg); } .ds-button:hover:not(:disabled) { background: var(--hover); } .ds-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } .ds-button:disabled { opacity: 0.5; } .ds-button-main { border-color: var(--accent); background: var(--accent); color: var(--on-accent); } .ds-button-main:hover:not(:disabled) { background: var(--accent-hover); }"
+      "css": ".ds-approval { font: 13px / 1.4 var(--sans); color: var(--ink); padding: 12px 14px; border: 1px solid var(--accent); border-radius: 14px; background: var(--bg); } .ds-approval h3 { margin: 0 0 6px; font-size: 13px; } .ds-diff { margin-bottom: 10px; padding: 10px 0; border: 1px solid var(--line); border-radius: 14px; font: 12.5px / 1.55 var(--mono); } .ds-diff > div { display: grid; grid-template-columns: 24px 1fr; } .ds-diff span { color: var(--muted); text-align: center; } .ds-added { background: var(--added); } .ds-removed { background: var(--removed); } .ds-actions { display: flex; justify-content: end; gap: 8px; } .ds-button { font: 13px / 1.4 var(--sans); color: var(--ink); padding: 5px 13px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); font-weight: 500; } .ds-button:hover:not(:disabled) { background: var(--hover); } .ds-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } .ds-button:disabled { opacity: 0.5; } .ds-button-main { border-color: transparent; background: var(--primary); color: var(--on-primary); } .ds-button-main:hover:not(:disabled) { background: var(--primary-hover); }"
     }
   ],
   "narrative": {
     "northStar": "The Marked Manuscript",
-    "overview": "The page is yours. Other hands may work on it, and where they do they leave marks you can see, read and strike out. Everything else on screen is there to hold the page still.\n\nThe layout follows MarkText: a strip of icons, a list beside it, and the note, with a path along the top of the window. The colors are plain grays from white to near-black, with one purple. It is quiet and exact, and recedes until you need it. Color is kept for meaning: Violet is what you can act on or have chosen, and Blue Pencil is where an agent has been.\n\nIt should read as a good desktop app and not as a website. It must not drift toward AI-product gloss (gradients, sparkles, glows, agents as magic or as characters), playful productivity (emoji, illustrations, mascots, celebration), or a hacker terminal (monospace everywhere, neon on black).",
+    "overview": "The page is yours. Other hands may work on it, and where they do they leave marks you can see, read and strike out. Everything else on screen is there to hold the page still.\n\nThe layout follows MarkText: a strip of icons, a list beside it, and the note, with a path along the top of the window. The colors and shapes follow shadcn's Luma: plain grays from white to near-black, with one purple, and round corners. It is quiet and exact, and recedes until you need it. Color is kept for meaning: Violet is what links, or where you are, and Blue Pencil is where an agent has been.\n\nIt should read as a good desktop app and not as a website. It must not drift toward AI-product gloss (gradients, sparkles, glows, agents as magic or as characters), playful productivity (emoji, illustrations, mascots, celebration), or a hacker terminal (monospace everywhere, neon on black).",
     "keyCharacteristics": [
       "Gray without a tint, with one purple accent and one marking color.",
       "Light and dark as equals, and six more themes to choose from.",
-      "One typeface, Open Sans. The note is larger than the interface around it.",
-      "Flat regions divided by tone and one-pixel lines.",
+      "One typeface, Inter. The note is larger than the interface around it.",
+      "The page is a rounded sheet, set into a plain surround. Round controls.",
+      "As little as possible on screen until it is wanted.",
       "Almost no motion."
     ],
     "rules": [
       {
         "name": "The Two Hands Rule",
-        "body": "The accent is the person and Blue Pencil is the agent. Never use Blue Pencil for a button, a link or a selection, or the accent to mark what an agent did.",
+        "body": "The grays and the accent are the person, and Blue Pencil is the agent. Never use Blue Pencil for a button, a link or a selection, or the accent to mark what an agent did.",
         "section": "colors"
       },
       {
@@ -727,19 +673,18 @@
     ],
     "dos": [
       "**Do** use the variables in `web/app/app.css`, so that every theme works.",
-      "**Do** use the accent for what the person can do or has chosen, and Blue Pencil for what an agent did.",
-      "**Do** use the shared `.button`, `.button.main` and `.icon-button` styles before writing new ones.",
+      "**Do** use Primary for the main button, Selected for what is chosen, the accent for links and where the person is, and Blue Pencil for what an agent did.",
+      "**Do** use the shared `.button`, `.button.main`, `.icon-button`, `.badge` and `.switch` styles before writing new ones.",
       "**Do** keep one main button at most in a group.",
       "**Do** show focus with the 2px outline in the accent.",
-      "**Do** meet WCAG 2.2 AA in every theme: 4.5:1 for text, and 3:1 for the edges of controls and for focus. What focus mode fades is the exception, since the user asks for it."
+      "**Do** meet WCAG 2.2 AA in every theme: 4.5:1 for text, and 3:1 for the edges of fields and for focus. What focus mode fades is the exception, since the user asks for it."
     ],
     "donts": [
       "**Don't** use gradients, sparkles or glows, or present agents as magic or as characters.",
       "**Don't** use emoji, illustrations, mascots or celebratory animation.",
       "**Don't** set the interface in monospace, or use neon on black.",
       "**Don't** rely on color alone to carry a meaning.",
-      "**Don't** load fonts, icons or images from the web. They must ship with the app.",
-      "**Don't** copy what falls short today:\n  - Blue Pencil Wash is about 1.2:1 on Page, and the only visible sign in a note that an agent changed it, apart from a tooltip on hover.\n  - Items in menus show focus only with the hover fill."
+      "**Don't** load fonts, icons or images from the web. They must ship with the app."
     ]
   }
 }

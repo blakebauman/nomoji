@@ -1,4 +1,4 @@
-import type { Format, Link, LinkSuggestion, Modes } from "@nomoji/editor";
+import type { Format, Link, LinkSuggestion, Modes, Place } from "@nomoji/editor";
 import {
   type AgentSettings,
   commands,
@@ -20,11 +20,22 @@ import { Agents } from "../features/agents/agents.svelte";
 import { Graph } from "../features/graph/graph.svelte";
 import { search } from "../features/quick-switcher/search";
 import { Settings } from "../features/settings/settings.svelte";
+import { actorName } from "../features/turn-timeline/turn";
 import { Plugins } from "../plugin-host/plugins.svelte";
 import { Buffer } from "./buffer.svelte";
 import { Commands } from "./commands.svelte";
-import { type Layout, makeSplit, panesIn, removePane, splitPane } from "./layout";
-import { basename, join, normalize, parent, rebase, title, unusedPath, within } from "./paths";
+import { type Layout, LEAST_PANE, makeSplit, panesIn, removePane, splitPane } from "./layout";
+import {
+  basename,
+  distinguish,
+  join,
+  normalize,
+  parent,
+  rebase,
+  title,
+  unusedPath,
+  within,
+} from "./paths";
 
 type Result<T> = { status: "ok"; data: T } | { status: "error"; error: IpcError };
 
@@ -59,7 +70,41 @@ export class Pane {
   active = $state.raw<Buffer | null>(null);
   /** What is shown in place of the active note. */
   view = $state.raw<View | null>(null);
+  /** A tab that the next note opened by a click in the file list takes the place of. */
+  preview = $state.raw<Buffer | null>(null);
+  /** In pixels, once it is on screen. */
+  width = $state(Number.POSITIVE_INFINITY);
+  height = $state(Number.POSITIVE_INFINITY);
 }
+
+/** A tab that was closed, and where it was. */
+interface ClosedTab {
+  path: string;
+  pane: Pane;
+  at: number;
+  place: Place | undefined;
+}
+
+/** Something to tell the user that is not a failure. */
+export interface Notice {
+  text: string;
+  action?: { name: string; run: () => unknown };
+}
+
+/** How many closed tabs can be opened again. */
+const MAX_CLOSED = 50;
+
+/** How many notes to look at for one that another program moved. */
+const MAX_FOLLOWED = 200;
+
+/** How long the tabs show for after switching, when only the note does. */
+const PEEK = 1500;
+
+/** How long a note has to come back, as some programs take one away to replace it. */
+const GONE_PAUSE = 1500;
+
+/** How long to wait for other notes that go at the same time. */
+const GONE_TOGETHER = 150;
 
 /** How long to wait after a change before saving the layout. */
 const LAYOUT_PAUSE = 500;
@@ -105,8 +150,29 @@ export class Workspace {
   /** Agents' turns to review, newest first. */
   unreviewed = $state.raw<TurnInfo[]>([]);
   /** What is shown beside the note, if anything. */
-  details = $state<DetailsPane | null>(innerWidth >= 1000 ? "backlinks" : null);
+  details = $state<DetailsPane | null>(null);
+  /** What showed before only the note did. */
+  #before = $state.raw<Pick<Workspace, "sidebar" | "details"> | null>(null);
+  /** Whether only the note shows. Showing a list or the details ends it. */
+  bare = $derived(this.#before !== null && !this.sidebar && this.details === null);
+  /** Whether the tabs show for a moment anyway. */
+  peeking = $state(false);
+  #peekTimer: ReturnType<typeof setTimeout> | undefined;
   error = $state<string | null>(null);
+  notice = $state.raw<Notice | null>(null);
+  /** Notes that are gone, which `notice` is yet to say. */
+  #gone: string[] = [];
+  #goneTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Tabs that close soon, if their notes do not come back. */
+  #leaving = new Set<Buffer>();
+  /** Newest last. */
+  closed = $state.raw<ClosedTab[]>([]);
+  /** Where to be in a note that is about to be shown. */
+  #starts: { pane: Pane; path: string; place: Place }[] = [];
+  #turn: Promise<unknown> = Promise.resolve();
+  /** Notes being opened to stay, by path. */
+  #keeping = new Set<string>();
+  #places = new Set<(pane: Pane, buffer: Buffer) => Place | undefined>();
   linkPrompt = $state.raw<LinkPrompt | null>(null);
   /** Goes up whenever searches, backlinks and tags may have changed. */
   indexVersion = $state(0);
@@ -118,13 +184,37 @@ export class Workspace {
     this.error = message;
   });
   active = $derived(this.pane.active);
+  /** Whether what some open note says is not saved. */
+  unsaved = $derived(this.tabs.some((tab) => tab.unsaved));
+  /** What tells open notes of the same name apart, by path. */
+  folders = $derived.by(() => {
+    const paths = this.tabs.map(({ path }) => path);
+    const labels = distinguish(paths, this.vault?.name);
+    return new Map(paths.map((path, at) => [path, labels[at] ?? ""]));
+  });
+  /** As `changedBy`, for open notes that have moved since. */
+  #traced = $state.raw(new Map<string, string>());
+  #traces = 0;
+  /** Who made changes to a note that are yet to be reviewed, by path. */
+  changedBy = $derived(
+    new Map([
+      ...this.#traced,
+      ...this.unreviewed
+        .toReversed()
+        .flatMap(({ actor, changes }) =>
+          changes
+            .filter(({ kind }) => kind !== "deleted")
+            .map(({ path }): [string, string] => [path, actorName(actor)]),
+        ),
+    ]),
+  );
   /** How the window is arranged, to be saved. */
   arrangement = $derived.by<LayoutInfo>(() => {
     return {
       root: describeLayout(this.layout),
       active: this.panes.indexOf(this.pane),
-      sidebar: this.sidebar,
-      details: this.details,
+      sidebar: this.bare ? (this.#before?.sidebar ?? true) : this.sidebar,
+      details: this.bare ? (this.#before?.details ?? null) : this.details,
     };
   });
   /** Whether the layout is the user's, not one that is still being restored. */
@@ -135,6 +225,8 @@ export class Workspace {
   #closeAnyway = false;
   /** Goes up each time the user asks for something to be shown. */
   #asked = 0;
+  /** Goes up each time the user opens a note. */
+  #opened = 0;
   #notesChanged = new Set<() => void>();
   #focusEditor = new Set<(line?: number) => void>();
   #format = new Set<(format: Format) => void>();
@@ -361,8 +453,43 @@ export class Workspace {
   }
 
   #addTab(tab: Buffer) {
-    tab.onGone = () => this.#removeTabs((other) => other === tab);
+    tab.onGone = (chosen) => {
+      if (chosen) this.#removeTabs((other) => other === tab);
+      else this.#leave(tab);
+    };
     this.tabs.push(tab);
+  }
+
+  /** Closes the tab of a note that is gone, unless it comes back. */
+  async #leave(tab: Buffer) {
+    if (this.#leaving.has(tab)) return;
+    this.#leaving.add(tab);
+    await new Promise((resolve) => setTimeout(resolve, GONE_PAUSE));
+    this.#leaving.delete(tab);
+    if (!this.tabs.includes(tab)) return;
+    await this.refresh();
+    const isBack = this.entries.some(({ path, folder }) => path === tab.path && !folder);
+    // The user may have begun to write in it.
+    if (isBack || tab.dirty) return tab.diskChanged();
+    for (const pane of this.panes) if (pane.tabs.includes(tab)) this.#remember(pane, tab);
+    this.#removeTabs((other) => other === tab);
+    this.#gone.push(title(tab.path));
+    clearTimeout(this.#goneTimer);
+    this.#goneTimer = setTimeout(() => this.#sayGone(), GONE_TOGETHER);
+  }
+
+  /** A tab should not close by itself without a word. */
+  async #sayGone() {
+    const gone = this.#gone;
+    this.#gone = [];
+    const one = `“${gone[0]}” is no longer there, so its tab closed.`;
+    const many = `${gone.length} open notes are no longer there, so their tabs closed.`;
+    this.notice = {
+      text: gone.length === 1 ? one : many,
+      action: { name: "Show history", run: () => this.commands.run("sidebar.history") },
+    };
+    await tick();
+    if (document.activeElement === document.body) await this.focusNote();
   }
 
   #clear(vault: VaultInfo | null) {
@@ -377,6 +504,12 @@ export class Workspace {
     this.settings.clear();
     this.entries = [];
     this.unreviewed = [];
+    this.closed = [];
+    this.#starts = [];
+    this.#gone = [];
+    clearTimeout(this.#goneTimer);
+    this.#traced = new Map();
+    this.notice = null;
     this.agents.clear();
     this.vault = vault;
   }
@@ -418,6 +551,20 @@ export class Workspace {
     return () => this.#notesChanged.delete(listener);
   }
 
+  /** Hides everything but the note, or brings back what showed before. */
+  toggleBare() {
+    const before = this.bare ? this.#before : null;
+    this.#before = before ? null : { sidebar: this.sidebar, details: this.details };
+    this.sidebar = before?.sidebar ?? false;
+    this.details = before?.details ?? null;
+    return this.focusEditor();
+  }
+
+  /** Call when `bare` changes, so that hiding the sidebar later hides only that. */
+  settleBare() {
+    if (!this.bare) this.#before = null;
+  }
+
   /** Remembered on this computer, for every vault. */
   resizeSidebar(width: number) {
     this.sidebarWidth = Math.round(Math.min(SIDEBAR.max, Math.max(SIDEBAR.min, width)));
@@ -427,6 +574,49 @@ export class Workspace {
   async focusEditor(line?: number) {
     await tick();
     for (const listener of this.#focusEditor) listener(line);
+  }
+
+  /** As `focusEditor`, but where there is no note, takes the keyboard to what says so. */
+  async focusNote() {
+    await this.focusEditor();
+    if (document.activeElement !== document.body) return;
+    const there = document.querySelector<HTMLElement>(
+      this.pane.view ? "main .view" : "main .empty",
+    );
+    if (!there) return;
+    there.tabIndex = -1;
+    there.focus();
+  }
+
+  /** Calls `listener` for where a note is scrolled to. Returns a way to stop. */
+  onPlace(listener: (pane: Pane, buffer: Buffer) => Place | undefined): () => void {
+    this.#places.add(listener);
+    return () => this.#places.delete(listener);
+  }
+
+  #placeOf(pane: Pane, buffer: Buffer): Place | undefined {
+    for (const place of this.#places) {
+      const found = place(pane, buffer);
+      if (found) return found;
+    }
+  }
+
+  /** Where to be in a note that is being shown, if it was open before. */
+  placeFor(pane: Pane, buffer: Buffer): Place | undefined {
+    const is = (start: { pane: Pane; path: string }) =>
+      start.pane === pane && start.path === buffer.path;
+    const found = this.#starts.find(is);
+    this.#starts = this.#starts.filter((start) => !is(start));
+    return found?.place;
+  }
+
+  #startAt(pane: Pane, path: string, place: Place | undefined) {
+    if (place) this.#starts.push({ pane, path, place });
+  }
+
+  /** The tab `buffer` is about to show in `to`, as it does in `from`. */
+  #carryPlace(buffer: Buffer, from: Pane, to: Pane) {
+    if (!to.tabs.includes(buffer)) this.#startAt(to, buffer.path, this.#placeOf(from, buffer));
   }
 
   /** Opens what a link in the note at `from` leads to, creating it if need be. */
@@ -470,14 +660,38 @@ export class Workspace {
     return saved.every(Boolean);
   }
 
-  async openNote(path: string) {
+  /** With `preview`, only until another is opened like that, or the user does more with it. */
+  async openNote(path: string, preview = false) {
     const asked = ++this.#asked;
+    const opened = ++this.#opened;
+    // Known at once, as another may be opened meanwhile.
+    if (!preview) this.#keeping.add(path);
     const tab = await this.#load(path);
+    const kept = this.#keeping.has(path);
+    if (!preview) this.#keeping.delete(path);
     if (!tab) return;
+    if (!preview) this.keep(tab);
     if (asked === this.#asked) {
+      const { pane } = this;
+      const isNew = !pane.tabs.includes(tab);
+      const { preview: last } = pane;
       this.activePath = path;
+      if (!kept && isNew) {
+        pane.preview = tab;
+        // It is clean, as an edit would have kept it.
+        if (last && !last.dirty && !last.unsaved && !this.#keeping.has(last.path)) {
+          const at = pane.tabs.indexOf(last);
+          pane.tabs = pane.tabs.filter((other) => other !== tab).toSpliced(at, 0, tab);
+          await this.closeTab(last.path, pane, false);
+        }
+      }
     } else if (!this.panes.some(({ tabs }) => tabs.includes(tab))) {
       // The user has gone on to something else meanwhile.
+      if (!kept && opened !== this.#opened) {
+        this.tabs = this.tabs.filter((other) => other !== tab);
+        await this.#run(commands.closeNote(path));
+        return;
+      }
       this.pane.tabs = [...this.pane.tabs, tab];
       this.pane.active ??= tab;
     }
@@ -495,20 +709,84 @@ export class Workspace {
     return find();
   }
 
-  async closeTab(path: string, pane = this.pane) {
+  /** Keeps a tab that another note would have taken the place of. */
+  keep(tab: Buffer) {
+    for (const pane of this.panes) if (pane.preview === tab) pane.preview = null;
+  }
+
+  /** Returns whether it closed. With `remember`, it can be opened again. */
+  async closeTab(path: string, pane = this.pane, remember = true): Promise<boolean> {
     const tab = pane.tabs.find((tab) => tab.path === path);
-    if (!tab) return;
+    if (!tab) return true;
     const elsewhere = () => this.panes.some((p) => p !== pane && p.tabs.includes(tab));
     if (!elsewhere() && !(await tab.flush())) {
       // It is showing why.
       this.pane = pane;
       this.activePath = path;
-      return;
+      tab.refused++;
+      return false;
     }
+    // Something else may have closed it meanwhile.
+    if (!pane.tabs.includes(tab)) return true;
+    if (remember) this.#remember(pane, tab);
     this.#take(pane, (other) => other === tab);
-    if (elsewhere()) return;
+    if (elsewhere()) return true;
     this.tabs = this.tabs.filter((other) => other !== tab);
     await this.#run(commands.closeNote(tab.path));
+    return true;
+  }
+
+  /** So that it can be opened again. */
+  #remember(pane: Pane, tab: Buffer) {
+    const at = pane.tabs.indexOf(tab);
+    const closed = { path: tab.path, pane, at, place: this.#placeOf(pane, tab) };
+    this.closed = [...this.closed, closed].slice(-MAX_CLOSED);
+  }
+
+  /** Closes those that it can. Returns whether they all closed. */
+  async closeTabs(tabs: Buffer[], pane = this.pane): Promise<boolean> {
+    let all = true;
+    for (const tab of tabs) if (!(await this.closeTab(tab.path, pane))) all = false;
+    return all;
+  }
+
+  /** Does what closes or opens a tab after any that was asked for before. */
+  inTurn(action: () => Promise<unknown>): Promise<unknown> {
+    this.#turn = this.#turn.then(action, action);
+    return this.#turn;
+  }
+
+  /** Closes a note in every pane. */
+  async closeNote(tab: Buffer) {
+    for (const pane of this.panes) if (!(await this.closeTab(tab.path, pane))) return;
+  }
+
+  /** Opens the tab that closed last, where it was. */
+  reopenTab() {
+    return this.inTurn(() => this.#reopen());
+  }
+
+  async #reopen() {
+    while (true) {
+      const last = this.closed.at(-1);
+      if (!last) {
+        this.notice = { text: "The notes whose tabs you closed are no longer there." };
+        return;
+      }
+      this.closed = this.closed.slice(0, -1);
+      if (!this.entries.some(({ path, folder }) => path === last.path && !folder)) continue;
+      const pane = this.panes.includes(last.pane) ? last.pane : this.pane;
+      const isNew = !pane.tabs.some(({ path }) => path === last.path);
+      this.pane = pane;
+      if (isNew) this.#startAt(pane, last.path, last.place);
+      await this.openNote(last.path);
+      const tab = pane.tabs.find(({ path }) => path === last.path);
+      if (tab && isNew && pane === last.pane) {
+        pane.tabs = pane.tabs.filter((other) => other !== tab).toSpliced(last.at, 0, tab);
+      }
+      await this.focusEditor();
+      return;
+    }
   }
 
   /** Activates the tab `step` places along, wrapping around. */
@@ -521,9 +799,16 @@ export class Workspace {
 
   /** Puts another pane beside the one in use, or below it, with the same note. */
   split(vertical: boolean) {
+    const { width, height } = this.pane;
+    const room = vertical ? height / 2 >= LEAST_PANE.height : width / 2 >= LEAST_PANE.width;
+    if (!room) {
+      this.notice = { text: "There's no room here for another pane." };
+      return;
+    }
     const pane = new Pane();
     const { active } = this;
     if (active) {
+      this.#carryPlace(active, this.pane, pane);
       pane.tabs = [active];
       pane.active = active;
     }
@@ -532,10 +817,24 @@ export class Workspace {
     this.focusEditor();
   }
 
-  async closePane(pane = this.pane) {
-    for (const tab of pane.tabs) await this.closeTab(tab.path, pane);
-    if (!pane.tabs.length) this.#removePane(pane);
-    this.focusEditor();
+  /** Its tabs go to the pane before it, or after the first. */
+  closePane(pane = this.pane) {
+    const { panes } = this;
+    const at = panes.indexOf(pane);
+    const to = panes[at - 1] ?? panes[at + 1];
+    if (!to) return;
+    for (const tab of pane.tabs) this.#carryPlace(tab, pane, to);
+    to.tabs = [...to.tabs, ...pane.tabs.filter((tab) => !to.tabs.includes(tab))];
+    if (this.pane === pane) {
+      // What the user is reading stays.
+      to.active = pane.active ?? to.active;
+      to.view = pane.view;
+      this.pane = to;
+    }
+    to.active ??= pane.active;
+    pane.tabs = [];
+    this.#removePane(pane);
+    this.focusNote();
   }
 
   /** Goes to the pane `step` places along, wrapping around. */
@@ -546,13 +845,37 @@ export class Workspace {
     this.focusEditor();
   }
 
-  moveTab(tab: Buffer, from: Pane, to: Pane) {
-    if (from === to) return;
-    if (!to.tabs.includes(tab)) to.tabs = [...to.tabs, tab];
-    this.#take(from, (other) => other === tab);
+  /** To before tab `at`, or the end. */
+  moveTab(tab: Buffer, from: Pane, to: Pane, at = to.tabs.length) {
+    this.keep(tab);
+    this.#carryPlace(tab, from, to);
+    const was = to.tabs.indexOf(tab);
+    const rest = to.tabs.filter((other) => other !== tab);
+    to.tabs = rest.toSpliced(was >= 0 && was < at ? at - 1 : at, 0, tab);
+    if (from !== to) this.#take(from, (other) => other === tab);
     this.pane = to;
     this.activePath = tab.path;
     this.focusEditor();
+  }
+
+  /** Moves the active tab along by one. */
+  shiftTab(step: 1 | -1) {
+    const { pane } = this;
+    if (!pane.active) return;
+    const at = pane.tabs.indexOf(pane.active) + step;
+    if (at < 0 || at >= pane.tabs.length) return;
+    this.moveTab(pane.active, pane, pane, step > 0 ? at + 1 : at);
+  }
+
+  /** Shows the tabs for a moment when only the note shows. With `stay`, until the next time. */
+  peek(stay = false) {
+    if (!this.bare) return;
+    this.peeking = true;
+    clearTimeout(this.#peekTimer);
+    if (stay) return;
+    this.#peekTimer = setTimeout(() => {
+      this.peeking = false;
+    }, PEEK);
   }
 
   /** Takes tabs out of a pane, and the pane away if it is left with nothing. */
@@ -561,6 +884,7 @@ export class Workspace {
     const before = pane.tabs.slice(0, Math.max(0, index)).filter((tab) => !remove(tab)).length;
     const had = pane.tabs.length;
     pane.tabs = pane.tabs.filter((tab) => !remove(tab));
+    if (pane.preview && remove(pane.preview)) pane.preview = null;
     if (pane.active && remove(pane.active)) {
       // The neighbor that takes its place, or the last tab.
       pane.active = pane.tabs[before] ?? pane.tabs.at(-1) ?? null;
@@ -609,6 +933,7 @@ export class Workspace {
       const skipped = await this.#run(commands.moveEntry(from, to, update));
       if (!skipped) return false;
       for (const tab of this.tabs) tab.path = rebase(tab.path, from, to);
+      this.closed = this.closed.map((tab) => ({ ...tab, path: rebase(tab.path, from, to) }));
       if (update) await Promise.all(this.tabs.map((tab) => tab.diskChanged()));
       await this.refresh();
       if (skipped.length) {
@@ -828,6 +1153,25 @@ export class Workspace {
     }
   }
 
+  /**
+   * Finds who made changes to open notes that have moved since. Call when the notes or the turns to
+   * review may have changed.
+   */
+  async traceChanges() {
+    const paths = this.tabs.map(({ path }) => path);
+    const trace = ++this.#traces;
+    const found = new Map<string, string>();
+    if (this.unreviewed.length) {
+      for (const path of paths) {
+        const result = await commands.highlights(path);
+        const [newest] = result.status === "ok" ? result.data : [];
+        if (newest) found.set(path, actorName(newest.actor));
+        if (trace !== this.#traces) return;
+      }
+    }
+    this.#traced = found;
+  }
+
   #removeTabs(remove: (tab: Buffer) => boolean) {
     for (const pane of this.panes) this.#take(pane, remove);
     this.tabs = this.tabs.filter((tab) => !remove(tab));
@@ -835,8 +1179,43 @@ export class Workspace {
 
   async #changedOutside(paths: string[]) {
     const changed = new Set(paths);
+    const before = new Set(this.entries.map(({ path }) => path));
     await this.refresh();
+    await this.#followMoved(changed, before);
     for (const tab of this.tabs.filter((tab) => changed.has(tab.path))) tab.diskChanged();
+  }
+
+  /** Finds where another program moved open notes. `before` is what was there. */
+  async #followMoved(changed: Set<string>, before: Set<string>) {
+    const files = new Set(this.entries.filter(({ folder }) => !folder).map(({ path }) => path));
+    let missing = this.tabs.filter(
+      (tab) => (changed.has(tab.path) || this.#leaving.has(tab)) && !files.has(tab.path),
+    );
+    const isOpen = (path: string) => this.tabs.some((tab) => tab.path === path);
+    const added = [...changed].filter((path) => files.has(path) && !isOpen(path));
+    // With one gone and one come, they may be the same, whatever it says now.
+    const [gone] = missing;
+    const come = added.filter((path) => !before.has(path));
+    const only = missing.length === 1 && come.length === 1 ? come[0] : undefined;
+    for (const path of added.slice(0, MAX_FOLLOWED)) {
+      if (!missing.length) return;
+      const note = await commands.openNote(path);
+      if (note.status === "error" || isOpen(path)) continue;
+      const same = missing.filter((tab) => tab.isBasedOn(note.data));
+      const alike =
+        path === only && gone && basename(gone.path) === basename(path)
+          ? gone
+          : same.find((tab) => basename(tab.path) === basename(path));
+      // Any two empty notes say the same.
+      const sure = note.data.content !== "" || path === only;
+      const moved = alike ?? (sure ? same[0] : undefined);
+      if (moved) {
+        moved.path = path;
+        missing = missing.filter((tab) => tab !== moved);
+      } else {
+        await commands.closeNote(path);
+      }
+    }
   }
 
   /** The result of a command, or `undefined` after reporting why it failed. */

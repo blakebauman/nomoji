@@ -66,11 +66,15 @@
   }
 
   select {
-    padding: 2px 6px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--bg);
+    padding: 3px 10px;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius-control);
+    background-color: var(--field);
     color: var(--ink);
     font: inherit;
+  }
+
+  select {
+    padding-right: 30px;
   }
 </style>

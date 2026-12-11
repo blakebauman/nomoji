@@ -96,10 +96,10 @@
   input {
     flex: none;
     width: 100%;
-    padding: 6px 8px;
+    padding: 6px 12px;
     border: 1px solid var(--edge);
-    border-radius: var(--radius);
-    background: var(--bg);
+    border-radius: var(--radius-control);
+    background: var(--field);
   }
 
   input::placeholder {

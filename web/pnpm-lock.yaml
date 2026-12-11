@@ -30,7 +30,7 @@ catalogs:
     '@codemirror/view':
       specifier: ^6.44.3
       version: 6.44.3
-    '@fontsource-variable/open-sans':
+    '@fontsource-variable/inter':
       specifier: ^5.3.1
       version: 5.3.1
     '@lezer/common':
@@ -95,7 +95,7 @@ importers:
 
   app:
     dependencies:
-      '@fontsource-variable/open-sans':
+      '@fontsource-variable/inter':
         specifier: 'catalog:'
         version: 5.3.1
       '@nomoji/editor':
@@ -351,8 +351,8 @@ packages:
   '@codemirror/view@6.44.3':
     resolution: {integrity: sha512-mPhbIjcKO7ZM87ewSWnpQzatJgteDP9MQ8SFUtn0rluXiCPPot18Cu1PNlcrg+Ckt0+1uO2L0/2HqTC0eboi+g==}
 
-  '@fontsource-variable/open-sans@5.3.1':
-    resolution: {integrity: sha512-RUh85+SXmZSgMMB6oNyjmGtJPPaaYOlgvgMGtty+W8XDvJ/Pq9b5Pdt2sdEkEP65kkRiaIFS/P49hHs4TQgj8w==}
+  '@fontsource-variable/inter@5.3.1':
+    resolution: {integrity: sha512-McJ04rv2/XRd98ijTMKdCTKTDn3DLEiKQ3ZwZ2/DZ+SZPLDVyBkmECYEOV322SwIljiiUzis+IZ6NxZ7+bUPQQ==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1322,7 +1322,7 @@ snapshots:
       style-mod: 4.1.5
       w3c-keyname: 2.2.8
 
-  '@fontsource-variable/open-sans@5.3.1': {}
+  '@fontsource-variable/inter@5.3.1': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

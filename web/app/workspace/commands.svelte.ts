@@ -7,6 +7,10 @@ export interface Command {
   name: string;
   /** Such as `Mod+Shift+F`, where `Mod` is Command on a Mac and Control elsewhere. */
   shortcut?: string;
+  /** Others that do the same. */
+  also?: string[];
+  /** Whether the palette leaves it out. */
+  hidden?: boolean;
   /** Whether it can be done now. Always, if not given. */
   when?: () => boolean;
   run: () => unknown;
@@ -17,7 +21,12 @@ export interface Command {
 export const isMac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
 
 /** Keys that are written differently while Shift is down. */
-const CODES: Record<string, string> = { "\\": "Backslash", ",": "Comma" };
+const CODES: Record<string, string> = {
+  "\\": "Backslash",
+  ",": "Comma",
+  "[": "BracketLeft",
+  "]": "BracketRight",
+};
 
 /** Whether `event` is `shortcut` being pressed. */
 export function matches(shortcut: string, event: KeyboardEvent, mac = isMac): boolean {
@@ -58,17 +67,26 @@ export class Commands {
     };
   }
 
+  get #possible(): Command[] {
+    return this.#all.filter(({ when }) => when?.() ?? true);
+  }
+
+  /** Does something by its id, if it can be done now. */
+  run(id: string) {
+    return this.#possible.find((command) => command.id === id)?.run();
+  }
+
   /** Those that can be done now, by name. */
   get available(): Command[] {
-    return this.#all
-      .filter(({ when }) => when?.() ?? true)
+    return this.#possible
+      .filter(({ hidden }) => !hidden)
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /** Does what a key is for. Returns whether it is for anything. */
   press(event: KeyboardEvent): boolean {
-    const all = this.available.filter(
-      ({ shortcut }) => shortcut !== undefined && matches(shortcut, event),
+    const all = this.#possible.filter(({ shortcut, also = [] }) =>
+      [...(shortcut === undefined ? [] : [shortcut]), ...also].some((one) => matches(one, event)),
     );
     const pressed = all.find(({ added }) => !added) ?? all[0];
     pressed?.run();

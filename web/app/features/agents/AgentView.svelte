@@ -107,10 +107,10 @@
         {/if}
         <button class="button" onclick={() => (editing = true)}>Settings</button>
       {/if}
-      <button class="icon-button" aria-label="Close" title="Close (Esc)" onclick={() => workspace.hideView()}>
-        <X size={14} />
-      </button>
     </div>
+    <button class="icon-button close" aria-label="Close" title="Close (Esc)" onclick={() => workspace.hideView()}>
+      <X size={14} />
+    </button>
   </header>
 
   <div class="body">
@@ -173,21 +173,25 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
+    container-type: inline-size;
   }
 
   header {
-    display: flex;
+    display: grid;
     flex: none;
-    flex-wrap: wrap;
+    grid-template: "title actions close" / minmax(0, 1fr) auto auto;
     align-items: start;
-    gap: 8px 16px;
+    column-gap: 8px;
     padding: 16px 16px 12px 24px;
-    border-bottom: 1px solid var(--line);
   }
 
   .title {
-    flex: 1 1 240px;
+    grid-area: title;
     min-width: 0;
+  }
+
+  .close {
+    grid-area: close;
   }
 
   h2 {
@@ -209,8 +213,24 @@
 
   .actions {
     display: flex;
+    flex-wrap: wrap;
+    grid-area: actions;
     align-items: center;
     gap: 8px;
+  }
+
+  .actions:empty {
+    display: none;
+  }
+
+  @container (max-width: 420px) {
+    header {
+      grid-template: "title close" "actions actions" / minmax(0, 1fr) auto;
+    }
+
+    .actions {
+      margin-top: 10px;
+    }
   }
 
   .body {
@@ -249,10 +269,10 @@
   input {
     flex: 1;
     min-width: 160px;
-    padding: 4px 8px;
+    padding: 5px 12px;
     border: 1px solid var(--edge);
-    border-radius: var(--radius);
-    background: var(--bg);
+    border-radius: var(--radius-control);
+    background: var(--field);
   }
 
   .show {

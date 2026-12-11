@@ -38,7 +38,7 @@
   section {
     padding: 12px 14px;
     border: 1px solid var(--accent);
-    border-radius: var(--radius);
+    border-radius: var(--radius-box);
   }
 
   h3 {

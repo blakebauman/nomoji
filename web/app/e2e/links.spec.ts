@@ -112,6 +112,7 @@ test("backlinks follow the active note and stay up to date", async ({ page, vaul
     "b.md": "a blue moon rose",
   });
   await row(page, "Blue Moon").click();
+  await page.keyboard.press("ControlOrMeta+Shift+B");
   const panel = page.getByRole("complementary", { name: "Backlinks" });
   await expect(panel.getByText("Linked mentions 1", { exact: true })).toBeVisible();
   await expect(panel.getByText("Unlinked mentions 1", { exact: true })).toBeVisible();

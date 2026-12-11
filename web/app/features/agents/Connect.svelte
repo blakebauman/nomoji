@@ -101,7 +101,7 @@
     margin: 0;
     padding: 8px 10px;
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: var(--radius-box);
     background: var(--panel);
     font-family: var(--mono);
     font-size: 12px;

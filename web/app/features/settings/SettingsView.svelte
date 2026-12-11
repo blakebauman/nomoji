@@ -119,7 +119,7 @@
     {:else if section === "editing"}
     <label>
       Check spelling
-      <input type="checkbox" checked={values.spellCheck} onchange={(event) => settings.change({ spellCheck: event.currentTarget.checked })} />
+      <input class="switch" type="checkbox" checked={values.spellCheck} onchange={(event) => settings.change({ spellCheck: event.currentTarget.checked })} />
     </label>
 
     <fieldset>
@@ -127,7 +127,7 @@
       {#each MODES as { id, name, about } (id)}
         <label>
           <span>{name}<span class="about">{about}</span></span>
-          <input type="checkbox" aria-label={name} bind:checked={workspace.modes[id]} />
+          <input class="switch" type="checkbox" aria-label={name} bind:checked={workspace.modes[id]} />
         </label>
       {/each}
       <p>They stay on until NOMOJI closes.</p>
@@ -138,7 +138,7 @@
       {#each settings.snippets as { name } (name)}
         <label>
           {name}
-          <input type="checkbox" checked={settings.enabled.includes(name)} onchange={(event) => settings.enable(name, event.currentTarget.checked)} />
+          <input class="switch" type="checkbox" checked={settings.enabled.includes(name)} onchange={(event) => settings.enable(name, event.currentTarget.checked)} />
         </label>
       {:else}
         <p>Put <code>.css</code> files in <code>.nomoji/snippets</code> in the vault, and switch them on here.</p>
@@ -172,7 +172,6 @@
     justify-content: space-between;
     gap: 16px;
     padding: 16px 16px 12px 24px;
-    border-bottom: 1px solid var(--line);
   }
 
   h2 {
@@ -194,10 +193,9 @@
   }
 
   .sections {
-    flex: 0 0 170px;
-    padding: 8px 0;
+    flex: 0 0 176px;
+    padding: 8px;
     overflow-y: auto;
-    border-right: 1px solid var(--line);
   }
 
   .sections button {
@@ -206,7 +204,8 @@
     gap: 9px;
     width: 100%;
     min-height: 36px;
-    padding: 4px 12px 4px 20px;
+    padding: 4px 12px;
+    border-radius: var(--radius);
     color: var(--muted);
     font-size: 14px;
     text-align: left;
@@ -245,7 +244,11 @@
     right: 6px;
     z-index: 1;
     margin: 0;
-    accent-color: var(--accent);
+  }
+
+  /* The ring around the theme says it is chosen, and so does this. */
+  .theme input:not(:checked) {
+    opacity: 0;
   }
 
   .swatch {
@@ -253,7 +256,7 @@
     height: 68px;
     overflow: hidden;
     border: 1px solid var(--edge);
-    border-radius: var(--radius);
+    border-radius: var(--radius-box);
   }
 
   .theme:has(:checked) .swatch {
@@ -296,6 +299,7 @@
   @container settings (max-width: 420px) {
     .sections {
       flex-basis: 44px;
+      padding: 8px 4px;
     }
 
     .sections button {
@@ -339,17 +343,12 @@
 
   input[type="number"] {
     width: 200px;
-    padding: 4px 8px;
+    padding: 5px 12px;
     border: 1px solid var(--edge);
-    border-radius: var(--radius);
-    background: var(--bg);
+    border-radius: var(--radius-control);
+    background: var(--field);
     color: var(--ink);
     font: inherit;
-  }
-
-  input[type="checkbox"] {
-    margin: 0;
-    accent-color: var(--accent);
   }
 
   fieldset {
@@ -360,6 +359,10 @@
     margin: 0;
     padding: 12px 0 0;
     border: 0;
+  }
+
+  label + fieldset {
+    margin-top: 12px;
   }
 
   legend {

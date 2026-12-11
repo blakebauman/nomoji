@@ -43,7 +43,7 @@
 
 <style>
   ul {
-    margin: 0 -6px;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
@@ -51,8 +51,9 @@
   button {
     width: 100%;
     height: 30px;
-    padding: 0 15px 0 calc(15px + var(--depth) * 12px);
+    padding: 0 9px 0 calc(9px + var(--depth) * 12px);
     overflow: hidden;
+    border-radius: var(--radius);
     text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;

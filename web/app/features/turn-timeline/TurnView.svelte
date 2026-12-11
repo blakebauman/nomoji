@@ -171,7 +171,7 @@
       <div class="title">
         <h2 id="turn-title" tabindex="-1" bind:this={heading}>{turn.intent ?? describeTurn(turn)}</h2>
         <p>
-          {actorName(turn.actor)} · {formatTime(turn.completed ?? turn.started)}{#if status} · {status}{/if}
+          {actorName(turn.actor)} · {formatTime(turn.completed ?? turn.started)}{status ? ` · ${status}` : ""}
         </p>
       </div>
       <div class="actions">
@@ -193,10 +193,10 @@
             <button class="button main" disabled={busy} onclick={accept}>Accept</button>
           {/if}
         {/if}
-        <button class="icon-button" aria-label="Close" title="Close (Esc)" onclick={() => workspace.hideView()}>
-          <X size={14} />
-        </button>
       </div>
+      <button class="icon-button close" aria-label="Close" title="Close (Esc)" onclick={() => workspace.hideView()}>
+        <X size={14} />
+      </button>
     </header>
 
     {#if replying}
@@ -240,7 +240,7 @@
           </article>
         {/if}
         <div class="diffs">
-          {#if turn.intent}<p class="summary">{describeTurn(turn)}</p>{/if}
+          {#if turn.intent && turn.changes.length !== 1}<p class="summary">{describeTurn(turn)}</p>{/if}
           {#if turn.reason}<p class="summary">{turn.reason}</p>{/if}
           {#each turn.changes as change (change.path)}
             <Diff {change} />
@@ -264,18 +264,21 @@
   }
 
   header {
-    display: flex;
+    display: grid;
     flex: none;
-    flex-wrap: wrap;
+    grid-template: "title actions close" / minmax(0, 1fr) auto auto;
     align-items: start;
-    gap: 8px 16px;
+    column-gap: 8px;
     padding: 16px 16px 12px 24px;
-    border-bottom: 1px solid var(--line);
   }
 
   .title {
-    flex: 1 1 240px;
+    grid-area: title;
     min-width: 0;
+  }
+
+  .close {
+    grid-area: close;
   }
 
   h2 {
@@ -302,8 +305,24 @@
 
   .actions {
     display: flex;
+    flex-wrap: wrap;
+    grid-area: actions;
     align-items: center;
     gap: 8px;
+  }
+
+  .actions:empty {
+    display: none;
+  }
+
+  @container (max-width: 420px) {
+    header {
+      grid-template: "title close" "actions actions" / minmax(0, 1fr) auto;
+    }
+
+    .actions {
+      margin-top: 10px;
+    }
   }
 
   form {

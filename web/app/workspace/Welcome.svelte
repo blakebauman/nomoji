@@ -97,16 +97,16 @@
 
   button {
     margin-top: 8px;
-    padding: 7px 14px;
-    border-radius: var(--radius);
-    background: var(--accent);
-    color: var(--on-accent);
+    padding: 8px 16px;
+    border-radius: var(--radius-control);
+    background: var(--primary);
+    color: var(--on-primary);
     font-weight: 500;
   }
 
   button:hover,
   button:active {
-    background: var(--accent-hover);
+    background: var(--primary-hover);
   }
 
   section {
@@ -132,6 +132,7 @@
     width: 100%;
     margin: 0;
     padding: 6px 10px;
+    border-radius: var(--radius);
     background: none;
     color: var(--ink);
     font-weight: 400;
@@ -171,7 +172,7 @@
 
   progress {
     width: 100%;
-    accent-color: var(--accent);
+    accent-color: var(--primary);
   }
 
   button:focus-visible {

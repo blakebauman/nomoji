@@ -1,6 +1,6 @@
 import { mount } from "svelte";
-import "@fontsource-variable/open-sans/wght.css";
-import "@fontsource-variable/open-sans/wght-italic.css";
+import "@fontsource-variable/inter/wght.css";
+import "@fontsource-variable/inter/wght-italic.css";
 import "./app.css";
 import "./features/settings/themes.css";
 import App from "./workspace/App.svelte";

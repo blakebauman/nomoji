@@ -137,6 +137,7 @@ export const events = {
 	agentsChanged: makeEvent<AgentsChanged, AgentsChanged>("agents-changed"),
 	historyChanged: makeEvent<HistoryChanged, HistoryChanged>("history-changed"),
 	indexChanged: makeEvent<IndexChanged, IndexChanged>("index-changed"),
+	menuChosen: makeEvent<MenuChosen, MenuChosen>("menu-chosen"),
 	openProgress: makeEvent<OpenProgress_Serialize, OpenProgress_Deserialize>("open-progress"),
 	pluginCalled: makeEvent<PluginCalled, PluginCalled>("plugin-called"),
 	syncFailed: makeEvent<SyncFailed, SyncFailed>("sync-failed"),
@@ -442,6 +443,11 @@ export type LinksToUpdate = {
 export type Mentions = {
 	path: string,
 	excerpts: Excerpt[],
+};
+
+/**  The user chose something in the menu bar that the UI does, by the id of its command. */
+export type MenuChosen = {
+	id: string,
 };
 
 export type MergeChunk = { kind: "merged"; text: string } | { kind: "conflict"; now: string; after: string; before: string };

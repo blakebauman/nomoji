@@ -131,19 +131,20 @@
     padding: 0;
     overflow: hidden;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: var(--radius-dialog);
     background: var(--popover);
     color: var(--ink);
-    box-shadow: 0 8px 30px oklch(0 0 0 / 0.18);
+    box-shadow: var(--shadow-dialog);
   }
 
   dialog::backdrop {
-    background: oklch(0 0 0 / 0.15);
+    background: oklch(0 0 0 / 0.3);
+    backdrop-filter: blur(4px);
   }
 
   input {
     width: 100%;
-    padding: 12px 14px;
+    padding: 14px 20px;
     border: 0;
     outline: 0;
     background: none;
@@ -171,8 +172,8 @@
     display: flex;
     align-items: baseline;
     gap: 10px;
-    padding: 5px 8px;
-    border-radius: var(--radius);
+    padding: 6px 14px;
+    border-radius: var(--radius-popup);
   }
 
   [aria-selected="true"] {
@@ -194,7 +195,7 @@
 
   p {
     margin: 0;
-    padding: 4px 14px 14px;
+    padding: 4px 20px 16px;
     color: var(--muted);
   }
 </style>

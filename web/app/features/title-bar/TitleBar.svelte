@@ -68,8 +68,6 @@
     grid-template-columns: var(--end) minmax(0, 1fr) var(--end);
     align-items: center;
     height: 30px;
-    border-bottom: 1px solid var(--line);
-    background: var(--strip);
     color: var(--muted);
     cursor: default;
     user-select: none;
@@ -141,8 +139,9 @@
     inset: 34px 8px auto auto;
     margin: 0;
     padding: 8px 12px;
-    border: 1px solid var(--edge);
-    border-radius: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-popup);
+    box-shadow: var(--shadow-menu);
     background: var(--popover);
     color: var(--ink);
     font-size: 13px;

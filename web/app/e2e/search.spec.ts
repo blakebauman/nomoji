@@ -54,7 +54,7 @@ test("choosing a tag finds its notes", async ({ page, vault }) => {
   await expect(tags.getByRole("button")).toHaveText([/#food\s*1/, /#food\/fresh\s*1/]);
   await tags.getByRole("button", { name: "#food/fresh" }).click();
   await expect(page.getByRole("searchbox")).toHaveValue("tag:food/fresh");
-  await expect(page.getByRole("status")).toHaveText("1 note");
+  await expect(page.getByRole("status").filter({ hasText: "1 note" })).toBeVisible();
   await page.getByRole("tab", { name: "Files" }).click();
   await expect(row(page, "Apple")).toBeVisible();
 });

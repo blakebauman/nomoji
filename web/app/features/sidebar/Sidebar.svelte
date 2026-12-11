@@ -102,6 +102,7 @@
       { id: "note.new", name: "New note", shortcut: "Mod+N", run: () => onFile((explorer) => explorer.newNote()) },
       { id: "folder.new", name: "New folder", run: () => onFile((explorer) => explorer.newFolder()) },
       { id: "note.rename", name: "Rename note", when: open, run: () => onFile((explorer) => explorer.startRenaming(path() ?? undefined)) },
+      { id: "note.show", name: "Show note in the file list", when: open, run: () => onFile((explorer) => explorer.reveal(path())) },
       { id: "note.trash", name: "Move note to the trash", when: open, run: () => {
         const trashed = path();
         if (trashed !== null) workspace.trash(trashed);
@@ -272,8 +273,6 @@
     padding: 6px 0;
     overflow-y: auto;
     scrollbar-width: none;
-    border-right: 1px solid var(--line);
-    background: var(--strip);
   }
 
   .panes {
@@ -305,8 +304,6 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    border-right: 1px solid var(--line);
-    background: var(--panel);
     font-size: 14px;
   }
 
@@ -329,7 +326,7 @@
     right: 0;
     min-width: 15px;
     padding: 0 3px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--accent);
     color: var(--on-accent);
     font-size: 10px;

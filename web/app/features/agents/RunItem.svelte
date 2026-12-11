@@ -26,7 +26,7 @@
 <article aria-label={run.intent}>
   <header>
     <h3>{run.intent}</h3>
-    <span role="status">{STATUS[run.status]}</span>
+    <span class="badge" role="status">{STATUS[run.status]}</span>
   </header>
   {#if run.error}<p class="problem">{run.error}</p>{/if}
   {#if memo}<p class="memo">{memo}</p>{/if}
@@ -62,6 +62,7 @@
 
   header {
     display: flex;
+    align-items: start;
     justify-content: space-between;
     gap: 16px;
     color: var(--muted);

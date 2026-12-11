@@ -1,10 +1,14 @@
 use tauri::menu::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem as Item, Submenu};
 use tauri::{AppHandle, Manager, Runtime};
+use tauri_specta::Event;
+
+use crate::MenuChosen;
 
 const QUIT: &str = "quit";
 
 /// Tauri's default menu, except that Close Window is gone, since its shortcut closes a tab here,
-/// and Quit closes the window, so that the UI can save first.
+/// and Quit closes the window, so that the UI can save first. It has the UI's own commands for tabs
+/// too, under the ids that those have there.
 pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let name = &app.package_info().name;
     let application = Submenu::with_items(
@@ -38,13 +42,34 @@ pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &Item::select_all(app, None)?,
         ],
     )?;
+    let item =
+        |id: &str, name: &str, keys: &str| MenuItem::with_id(app, id, name, true, Some(keys));
+    let file = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[
+            &item("note.new", "New Note", "CmdOrCtrl+N")?,
+            &item("note.go", "Go to Note…", "CmdOrCtrl+P")?,
+            &Item::separator(app)?,
+            &item("tab.close", "Close Tab", "CmdOrCtrl+W")?,
+            &item("tab.reopen", "Reopen Closed Tab", "CmdOrCtrl+Shift+T")?,
+        ],
+    )?;
     let window = Submenu::with_items(
         app,
         "Window",
         true,
-        &[&Item::minimize(app, None)?, &Item::maximize(app, None)?, &Item::fullscreen(app, None)?],
+        &[
+            &Item::minimize(app, None)?,
+            &Item::maximize(app, None)?,
+            &Item::fullscreen(app, None)?,
+            &Item::separator(app)?,
+            &item("tab.next", "Next Tab", "Ctrl+Tab")?,
+            &item("tab.previous", "Previous Tab", "Ctrl+Shift+Tab")?,
+        ],
     )?;
-    Menu::with_items(app, &[&application, &edit, &window])
+    Menu::with_items(app, &[&application, &file, &edit, &window])
 }
 
 pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
@@ -53,5 +78,8 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
             // A window that is already closing needs no help.
             let _ = window.close();
         }
+    } else {
+        // A window that is closing has nothing to do.
+        let _ = MenuChosen { id: event.id().0.clone() }.emit(app);
     }
 }

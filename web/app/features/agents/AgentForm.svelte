@@ -185,26 +185,19 @@
 
   .check {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 8px;
   }
 
   input:not([type="radio"], [type="checkbox"]),
   select {
     width: 100%;
-    padding: 4px 8px;
+    padding: 5px 12px;
     border: 1px solid var(--edge);
-    border-radius: var(--radius);
-    background: var(--bg);
+    border-radius: var(--radius-control);
+    background-color: var(--field);
     color: var(--ink);
     font: inherit;
-  }
-
-  input[type="radio"],
-  input[type="checkbox"] {
-    flex: none;
-    margin: 0;
-    accent-color: var(--accent);
   }
 
   .limits {
@@ -235,5 +228,9 @@
 
   .space {
     flex: 1;
+  }
+
+  select {
+    padding-right: 30px;
   }
 </style>
