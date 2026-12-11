@@ -37,16 +37,16 @@ function findBlocks(state: EditorState, version: number): Block[] {
   const cursor = syntaxTree(state).cursor();
   if (!cursor.firstChild()) return found;
   // Only the top level, so that this is quick however much is in each, and code in what can hold it.
+  let depth = 0;
   for (;;) {
     const { name, from: start, to: end } = cursor;
     const add = (widget: Block["widget"]) => {
       found.push({ from: doc.lineAt(start).from, to: doc.lineAt(end).to, widget });
     };
-    const top = !cursor.node.parent?.parent;
     if (name === "FencedCode") {
       const code = drawnCode(state, cursor.node);
       if (code) add(code);
-    } else if (!top) {
+    } else if (depth > 0) {
       // Other things are drawn only at the top level.
     } else if (name === "Table") {
       const source = read(start, end);
@@ -64,15 +64,20 @@ function findBlocks(state: EditorState, version: number): Block[] {
         if (widget) add(widget);
       }
     }
-    if (HOLDS_CODE.test(name) && cursor.firstChild()) continue;
+    if (HOLDS_CODE.has(name) && cursor.firstChild()) {
+      depth++;
+      continue;
+    }
     while (!cursor.nextSibling()) {
-      if (!cursor.parent() || cursor.type.isTop) return found;
+      if (depth === 0) return found;
+      cursor.parent();
+      depth--;
     }
   }
 }
 
 /** What else can hold code. */
-const HOLDS_CODE = /^(Blockquote|BulletList|OrderedList|ListItem)$/;
+const HOLDS_CODE = new Set(["Blockquote", "BulletList", "OrderedList", "ListItem"]);
 
 /** A widget for a code block, if there is a way to draw it. */
 function drawnCode(state: EditorState, node: SyntaxNode): Block["widget"] | null {
